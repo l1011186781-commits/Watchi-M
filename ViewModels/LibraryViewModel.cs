@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using System.IO;
+using System.Windows.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using WatchiM.Models;
@@ -16,14 +17,17 @@ public partial class LibraryViewModel : ObservableObject
     private readonly FileDialogService _fileDialogService;
     private readonly PlaylistService _playlistService;
     private readonly MainViewModel _mainViewModel;
+    private readonly DispatcherTimer _searchDebounceTimer;
+    private int _lastAlbumColumns = 4;
 
     public PanelViewModel SettingsPanel { get; }
     public MainViewModel Player => _mainViewModel;
 
-    public ObservableCollection<LibrarySong> DisplayedSongs { get; } = [];
+    public BatchObservableCollection<LibrarySong> DisplayedSongs { get; } = [];
     public ObservableCollection<CustomPlaylist> Playlists { get; } = [];
-    public ObservableCollection<ArtistGroup> ArtistGroups { get; } = [];
-    public ObservableCollection<AlbumGroup> AlbumGroups { get; } = [];
+    public BatchObservableCollection<ArtistGroup> ArtistGroups { get; } = [];
+    public BatchObservableCollection<AlbumGroup> AlbumGroups { get; } = [];
+    public BatchObservableCollection<AlbumRowGroup> AlbumRows { get; } = [];
 
     public IReadOnlyList<LibrarySortOption> SortOptions { get; } =
     [
@@ -54,19 +58,9 @@ public partial class LibraryViewModel : ObservableObject
     private LibrarySegment _activeSegment = LibrarySegment.All;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HeaderTitle))]
-    [NotifyPropertyChangedFor(nameof(SongCountText))]
-    [NotifyPropertyChangedFor(nameof(IsSongListVisible))]
-    [NotifyPropertyChangedFor(nameof(IsPlaylistsSubBarVisible))]
-    [NotifyPropertyChangedFor(nameof(IsArtistsViewVisible))]
-    [NotifyPropertyChangedFor(nameof(IsAlbumsGridVisible))]
-    [NotifyPropertyChangedFor(nameof(IsAlbumDetailVisible))]
-    [NotifyPropertyChangedFor(nameof(ShowSearchAndSort))]
-    [NotifyPropertyChangedFor(nameof(IsEmpty))]
     private bool _isSettingsSelected;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(HeaderTitle))]
     [NotifyPropertyChangedFor(nameof(IsLibrarySettingsTabSelected))]
     [NotifyPropertyChangedFor(nameof(IsPlayerSettingsTabSelected))]
     private int _activeSettingsTab;
@@ -105,24 +99,20 @@ public partial class LibraryViewModel : ObservableObject
     [ObservableProperty]
     private bool _hasFolders;
 
-    public bool ShowSearchAndSort => !IsSettingsSelected;
-    public bool IsPlaylistsSubBarVisible => !IsSettingsSelected && ActiveSegment == LibrarySegment.Playlists;
-    public bool IsArtistsViewVisible => !IsSettingsSelected && ActiveSegment == LibrarySegment.Artists;
-    public bool IsAlbumsGridVisible => !IsSettingsSelected && ActiveSegment == LibrarySegment.Albums && SelectedAlbum == null;
-    public bool IsAlbumDetailVisible => !IsSettingsSelected && ActiveSegment == LibrarySegment.Albums && SelectedAlbum != null;
+    public bool ShowSearchAndSort => true;
+    public bool IsPlaylistsSubBarVisible => ActiveSegment == LibrarySegment.Playlists;
+    public bool IsArtistsViewVisible => ActiveSegment == LibrarySegment.Artists;
+    public bool IsAlbumsGridVisible => ActiveSegment == LibrarySegment.Albums && SelectedAlbum == null;
+    public bool IsAlbumDetailVisible => ActiveSegment == LibrarySegment.Albums && SelectedAlbum != null;
     public bool IsSongListVisible =>
-        !IsSettingsSelected &&
-        (ActiveSegment == LibrarySegment.All ||
-         ActiveSegment == LibrarySegment.Playlists ||
-         IsAlbumDetailVisible);
+        ActiveSegment == LibrarySegment.All ||
+        ActiveSegment == LibrarySegment.Playlists ||
+        IsAlbumDetailVisible;
 
     public string HeaderTitle
     {
         get
         {
-            if (IsSettingsSelected)
-                return ActiveSettingsTab == 1 ? "播放器设置" : "音乐库设置";
-
             return ActiveSegment switch
             {
                 LibrarySegment.Playlists => SelectedPlaylist?.Name ?? "我的歌单",
@@ -137,13 +127,12 @@ public partial class LibraryViewModel : ObservableObject
     {
         get
         {
-            if (IsSettingsSelected) return string.Empty;
             if (IsAlbumsGridVisible) return $"共 {AlbumGroups.Count} 张专辑";
             return $"共 {DisplayedSongs.Count} 首";
         }
     }
 
-    public bool IsEmpty => !IsScanning && !IsSettingsSelected && !IsArtistsViewVisible &&
+    public bool IsEmpty => !IsScanning && !IsArtistsViewVisible &&
                            ((IsAlbumsGridVisible && AlbumGroups.Count == 0) ||
                             (IsSongListVisible && DisplayedSongs.Count == 0));
 
@@ -160,12 +149,31 @@ public partial class LibraryViewModel : ObservableObject
         _mainViewModel = mainViewModel;
         SettingsPanel = settingsPanel;
         _selectedSortOption = SortOptions[0];
+        _searchDebounceTimer = new DispatcherTimer(DispatcherPriority.Normal)
+        {
+            Interval = TimeSpan.FromMilliseconds(120)
+        };
+        _searchDebounceTimer.Tick += (_, _) =>
+        {
+            _searchDebounceTimer.Stop();
+            RefreshAllViews();
+        };
 
         _mainViewModel.PropertyChanged += (_, e) =>
         {
             if (e.PropertyName == nameof(MainViewModel.CurrentTrack))
             {
                 SyncPlayingHighlight();
+            }
+            else if (e.PropertyName is nameof(MainViewModel.LibraryWidth)
+                     or nameof(MainViewModel.IsLibraryMaximized)
+                     or nameof(MainViewModel.MaximizedLibraryWidth))
+            {
+                int cols = GetAlbumColumns();
+                if (cols != _lastAlbumColumns && AlbumGroups.Count > 0)
+                {
+                    RebuildAlbumRows();
+                }
             }
         };
     }
@@ -217,6 +225,17 @@ public partial class LibraryViewModel : ObservableObject
             HasFolders = _libraryService.Data.Folders.Count > 0;
             RefreshAllViews();
         }, System.Windows.Threading.DispatcherPriority.Background);
+
+        _ = UpgradeLegacyCoversInBackgroundAsync(dispatcher);
+    }
+
+    private async Task UpgradeLegacyCoversInBackgroundAsync(Dispatcher dispatcher)
+    {
+        bool upgraded = await _libraryService.UpgradeLegacyThumbnailsAsync().ConfigureAwait(false);
+        if (upgraded)
+        {
+            await dispatcher.InvokeAsync(RefreshAllViews, DispatcherPriority.Background);
+        }
     }
 
     public async Task OnFirstEntryIfNeededAsync()
@@ -252,13 +271,19 @@ public partial class LibraryViewModel : ObservableObject
             SelectedArtist = ArtistGroups[0];
         }
 
-        RefreshAllViews();
+        RefreshDisplayedSongs();
     }
 
     [RelayCommand]
     private void ToggleSettings()
     {
         IsSettingsSelected = !IsSettingsSelected;
+    }
+
+    [RelayCommand]
+    private void CloseSettings()
+    {
+        IsSettingsSelected = false;
     }
 
     [RelayCommand]
@@ -497,7 +522,15 @@ public partial class LibraryViewModel : ObservableObject
 
     partial void OnSearchQueryChanged(string value)
     {
-        RefreshAllViews();
+        _searchDebounceTimer.Stop();
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            RefreshAllViews();
+        }
+        else
+        {
+            _searchDebounceTimer.Start();
+        }
     }
 
     partial void OnSelectedSortOptionChanged(LibrarySortOption value)
@@ -525,8 +558,7 @@ public partial class LibraryViewModel : ObservableObject
         string query = SearchQuery.Trim();
         IEnumerable<LibrarySong> all = _libraryService.Data.Songs;
 
-        // Rebuild Artists
-        ArtistGroups.Clear();
+        // Rebuild Artists using single-Reset batch update
         var artists = all
             .GroupBy(s => s.DisplayArtist, StringComparer.OrdinalIgnoreCase)
             .Select(g =>
@@ -542,12 +574,10 @@ public partial class LibraryViewModel : ObservableObject
             })
             .Where(a => string.IsNullOrEmpty(query) || a.Name.Contains(query, StringComparison.OrdinalIgnoreCase))
             .OrderByDescending(a => a.SongCount)
-            .ThenBy(a => a.Name, StringComparer.OrdinalIgnoreCase);
+            .ThenBy(a => a.Name, StringComparer.OrdinalIgnoreCase)
+            .ToList();
 
-        foreach (ArtistGroup a in artists)
-        {
-            ArtistGroups.Add(a);
-        }
+        ArtistGroups.ReplaceAll(artists);
 
         if (SelectedArtist != null)
         {
@@ -556,8 +586,7 @@ public partial class LibraryViewModel : ObservableObject
         }
         SelectedArtist ??= ArtistGroups.FirstOrDefault();
 
-        // Rebuild Albums
-        AlbumGroups.Clear();
+        // Rebuild Albums using single-Reset batch update + virtualized row chunking
         var albums = all
             .GroupBy(s => s.DisplayAlbum, StringComparer.OrdinalIgnoreCase)
             .Select(g =>
@@ -576,12 +605,11 @@ public partial class LibraryViewModel : ObservableObject
                          al.AlbumName.Contains(query, StringComparison.OrdinalIgnoreCase) ||
                          al.ArtistName.Contains(query, StringComparison.OrdinalIgnoreCase))
             .OrderByDescending(al => al.SongCount)
-            .ThenBy(al => al.AlbumName, StringComparer.OrdinalIgnoreCase);
+            .ThenBy(al => al.AlbumName, StringComparer.OrdinalIgnoreCase)
+            .ToList();
 
-        foreach (AlbumGroup al in albums)
-        {
-            AlbumGroups.Add(al);
-        }
+        AlbumGroups.ReplaceAll(albums);
+        RebuildAlbumRows();
 
         if (SelectedAlbum != null)
         {
@@ -590,8 +618,51 @@ public partial class LibraryViewModel : ObservableObject
         }
     }
 
+    private int GetAlbumColumns()
+    {
+        double w = _mainViewModel.IsLibraryMaximized && _mainViewModel.MaximizedLibraryWidth > 0
+            ? _mainViewModel.MaximizedLibraryWidth
+            : _mainViewModel.LibraryWidth;
+        double scale = _mainViewModel.LibraryAutoScale;
+        double cardWidth = Math.Round(Math.Clamp(166.0 * scale, 148.0, 270.0));
+        double slotWidth = cardWidth + 12.0;
+        double available = Math.Max(360.0, w - 58.0);
+        return Math.Max(2, (int)Math.Floor(available / slotWidth));
+    }
+
+    private void RebuildAlbumRows()
+    {
+        int cols = GetAlbumColumns();
+        _lastAlbumColumns = cols;
+        if (AlbumGroups.Count == 0)
+        {
+            AlbumRows.ReplaceAll(Array.Empty<AlbumRowGroup>());
+            return;
+        }
+
+        var rows = new List<AlbumRowGroup>((AlbumGroups.Count + cols - 1) / cols);
+        for (int i = 0; i < AlbumGroups.Count; i += cols)
+        {
+            int count = Math.Min(cols, AlbumGroups.Count - i);
+            var chunk = new AlbumGroup[count];
+            for (int c = 0; c < count; c++)
+            {
+                chunk[c] = AlbumGroups[i + c];
+            }
+            rows.Add(new AlbumRowGroup { Items = chunk });
+        }
+        AlbumRows.ReplaceAll(rows);
+    }
+
     private void RefreshDisplayedSongs()
     {
+        if (ActiveSegment == LibrarySegment.Albums && SelectedAlbum == null)
+        {
+            OnPropertyChanged(nameof(SongCountText));
+            OnPropertyChanged(nameof(IsEmpty));
+            return;
+        }
+
         IEnumerable<LibrarySong> source = ActiveSegment switch
         {
             LibrarySegment.Playlists when SelectedPlaylist != null => ResolvePlaylistSongs(SelectedPlaylist),
@@ -612,11 +683,7 @@ public partial class LibraryViewModel : ObservableObject
                 s.DisplayAlbum.Contains(query, StringComparison.OrdinalIgnoreCase));
         }
 
-        DisplayedSongs.Clear();
-        foreach (LibrarySong song in SortSongs(source))
-        {
-            DisplayedSongs.Add(song);
-        }
+        DisplayedSongs.ReplaceAll(SortSongs(source));
 
         SyncPlayingHighlight();
         OnPropertyChanged(nameof(SongCountText));

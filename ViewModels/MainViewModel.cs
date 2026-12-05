@@ -128,12 +128,21 @@ public partial class MainViewModel : ObservableObject, IDisposable
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsClassicLyricsMode))]
     [NotifyPropertyChangedFor(nameof(IsUltraTilt3DLyricsMode))]
+    [NotifyPropertyChangedFor(nameof(IsLyricsHidden))]
+    [NotifyPropertyChangedFor(nameof(IsLyricsVisible))]
     [NotifyPropertyChangedFor(nameof(Is3DLyricsEnabled))]
     private LyricDisplayMode _lyricDisplayMode = LyricDisplayMode.Classic;
 
     public bool IsClassicLyricsMode => LyricDisplayMode == LyricDisplayMode.Classic;
     public bool IsUltraTilt3DLyricsMode => LyricDisplayMode == LyricDisplayMode.UltraTilt3D;
-    public bool Is3DLyricsEnabled => LyricDisplayMode != LyricDisplayMode.Classic;
+    public bool IsLyricsHidden => LyricDisplayMode == LyricDisplayMode.Hidden;
+    public bool IsLyricsVisible => LyricDisplayMode != LyricDisplayMode.Hidden;
+    public bool Is3DLyricsEnabled => LyricDisplayMode == LyricDisplayMode.UltraTilt3D;
+
+    public double? PlayerWindowLeft { get; private set; }
+    public double? PlayerWindowTop { get; private set; }
+    public double? LibraryWindowLeft { get; private set; }
+    public double? LibraryWindowTop { get; private set; }
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(LyricFarOpacity))]
@@ -302,7 +311,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
         _progressTimer = new DispatcherTimer(DispatcherPriority.Normal)
         {
-            Interval = TimeSpan.FromMilliseconds(80)
+            Interval = TimeSpan.FromMilliseconds(25)
         };
         _progressTimer.Tick += OnProgressTick;
         _progressTimer.Start();
@@ -343,6 +352,11 @@ public partial class MainViewModel : ObservableObject, IDisposable
         IsTopmost = settings.IsTopmost;
         _trayIconService.UpdateTopmostState(IsTopmost);
 
+        PlayerWindowLeft = settings.PlayerWindowLeft ?? settings.WindowLeft;
+        PlayerWindowTop = settings.PlayerWindowTop ?? settings.WindowTop;
+        LibraryWindowLeft = settings.LibraryWindowLeft;
+        LibraryWindowTop = settings.LibraryWindowTop;
+
         _audioEngine.ConfigureAudioSettings(
             settings.AudioDeviceId,
             settings.UseExclusiveMode,
@@ -382,7 +396,33 @@ public partial class MainViewModel : ObservableObject, IDisposable
         }, DispatcherPriority.Background);
     }
 
-    public AppSettings ExportSettings(double windowLeft, double windowTop, bool isPanelPinned, double[] eqGains)
+    public (double Left, double Top) GetPreferredWindowPosition(bool forLibrary, double width, double height)
+    {
+        double? savedLeft = forLibrary ? LibraryWindowLeft : PlayerWindowLeft;
+        double? savedTop = forLibrary ? LibraryWindowTop : PlayerWindowTop;
+        return SettingsService.EnsureWithinWorkArea(savedLeft, savedTop, width, height);
+    }
+
+    public void UpdateWindowPosition(bool forLibrary, double left, double top)
+    {
+        if (forLibrary)
+        {
+            LibraryWindowLeft = left;
+            LibraryWindowTop = top;
+        }
+        else
+        {
+            PlayerWindowLeft = left;
+            PlayerWindowTop = top;
+        }
+    }
+
+    public AppSettings ExportSettings(
+        bool isPanelPinned,
+        double[] eqGains,
+        List<CustomEqualizerPresetData> customEqPresets,
+        double? panelLeft,
+        double? panelTop)
     {
         return new AppSettings
         {
@@ -391,14 +431,21 @@ public partial class MainViewModel : ObservableObject, IDisposable
             Volume = Volume,
             IsShuffleEnabled = IsShuffleEnabled,
             PlaybackMode = PlaybackMode,
-            WindowLeft = windowLeft,
-            WindowTop = windowTop,
+            WindowLeft = PlayerWindowLeft,
+            WindowTop = PlayerWindowTop,
+            PlayerWindowLeft = PlayerWindowLeft,
+            PlayerWindowTop = PlayerWindowTop,
+            LibraryWindowLeft = LibraryWindowLeft,
+            LibraryWindowTop = LibraryWindowTop,
+            PanelWindowLeft = panelLeft,
+            PanelWindowTop = panelTop,
             IsTopmost = IsTopmost,
             VinylSecondsPerRevolution = VinylSecondsPerRevolution,
             AudioDeviceId = _audioEngine.SelectedDeviceId,
             UseExclusiveMode = _audioEngine.UseExclusiveMode,
             IsEqualizerEnabled = _audioEngine.IsEqualizerEnabled,
             EqualizerGains = eqGains,
+            CustomEqualizerPresets = customEqPresets,
             IsSoftLimiterEnabled = _audioEngine.IsSoftLimiterEnabled,
             IsPanelPinned = isPanelPinned,
             PlayerScale = PlayerScale,
@@ -508,6 +555,12 @@ public partial class MainViewModel : ObservableObject, IDisposable
         {
             LyricDisplayMode = (LyricDisplayMode)m;
         }
+    }
+
+    [RelayCommand]
+    private void ToggleHideLyrics()
+    {
+        LyricDisplayMode = IsLyricsHidden ? LyricDisplayMode.Classic : LyricDisplayMode.Hidden;
     }
 
     partial void OnIsLyricContrastBoostEnabledChanged(bool value)
@@ -697,16 +750,18 @@ public partial class MainViewModel : ObservableObject, IDisposable
     public void UpdateScrubPreview(double seconds)
     {
         double clamped = Math.Clamp(seconds, 0, Math.Max(1, DurationSeconds));
+        var previewTime = TimeSpan.FromSeconds(clamped);
         _isUpdatingPositionFromEngine = true;
         try
         {
             PositionSeconds = clamped;
-            PositionTime = TimeSpan.FromSeconds(clamped);
+            PositionTime = previewTime;
         }
         finally
         {
             _isUpdatingPositionFromEngine = false;
         }
+        UpdateLyricsForPosition(previewTime, forceNotify: false);
     }
 
     public void EndScrub(double seconds)
@@ -1008,7 +1063,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
         ActiveTimedLyricIndex = -1;
         _lyricsInitializedForTrack = false;
         HasTimedLyrics = _lyrics.Count > 0;
-        UpdateLyricsForPosition(TimeSpan.Zero, forceNotify: false);
+        TimeSpan syncPos = _audioEngine.IsLoaded ? _audioEngine.CurrentTime : TimeSpan.Zero;
+        UpdateLyricsForPosition(syncPos, forceNotify: false);
 
         _trayIconService.UpdateTooltip($"Watchi M - {track.DisplayTitle}");
     }
