@@ -23,6 +23,7 @@ public partial class MainWindow : Window
 {
     private const int WM_ENTERSIZEMOVE = 0x0231;
     private const int WM_EXITSIZEMOVE = 0x0232;
+    private static readonly KeySpline IosDecelSpline = CreateFrozenSpline(0.22, 1.0, 0.36, 1.0);
 
     private readonly MainViewModel _viewModel;
     private readonly LibraryViewModel _libraryViewModel;
@@ -41,6 +42,8 @@ public partial class MainWindow : Window
     private double _dpiScale = 1.0;
     private long _lastResizeApplyTicks;
     private bool _isInResizeOrMove;
+    private int _viewTransitionVersion;
+    private bool _suppressPositionCapture;
 
     public double SavedLeft { get; private set; }
     public double SavedTop { get; private set; }
@@ -57,6 +60,7 @@ public partial class MainWindow : Window
 
         DataContext = _viewModel;
         LibraryViewControl.DataContext = _libraryViewModel;
+        TransitionMainView(_viewModel.IsLibraryViewOpen, animate: false);
 
         _savePositionDebounce = new DispatcherTimer
         {
@@ -148,10 +152,14 @@ public partial class MainWindow : Window
 
     private void CaptureNormalPosition(bool triggerSave)
     {
+        if (_suppressPositionCapture)
+            return;
+
         if (WindowState == WindowState.Normal && IsVisible && Left > -10000 && Top > -10000)
         {
             SavedLeft = Left;
             SavedTop = Top;
+            _viewModel.UpdateWindowPosition(_viewModel.IsLibraryViewOpen, Left, Top);
             if (triggerSave)
             {
                 _savePositionDebounce.Stop();
@@ -236,10 +244,70 @@ public partial class MainWindow : Window
         }
         else if (e.PropertyName == nameof(MainViewModel.IsLibraryViewOpen))
         {
-            if (_viewModel.IsLibraryViewOpen)
+            bool toLibrary = _viewModel.IsLibraryViewOpen;
+            TransitionMainView(toLibrary, animate: IsLoaded && IsVisible);
+            if (toLibrary)
             {
-                _ = Dispatcher.BeginInvoke(RefreshDwmGlassState, DispatcherPriority.Loaded);
                 await _libraryViewModel.OnFirstEntryIfNeededAsync();
+            }
+        }
+    }
+
+    private static KeySpline CreateFrozenSpline(double x1, double y1, double x2, double y2)
+    {
+        var spline = new KeySpline(x1, y1, x2, y2);
+        spline.Freeze();
+        return spline;
+    }
+
+    private void ApplyPreferredPositionForView(bool forLibrary)
+    {
+        double targetW = forLibrary ? _viewModel.LibraryWidth : 796.0 * _viewModel.PlayerScale;
+        double targetH = forLibrary ? _viewModel.LibraryHeight : 316.0 * _viewModel.PlayerScale;
+        (double targetLeft, double targetTop) = _viewModel.GetPreferredWindowPosition(forLibrary, targetW, targetH);
+
+        _suppressPositionCapture = true;
+        try
+        {
+            Left = targetLeft;
+            Top = targetTop;
+            SavedLeft = targetLeft;
+            SavedTop = targetTop;
+        }
+        finally
+        {
+            _suppressPositionCapture = false;
+        }
+    }
+
+    private static void ClearLayerAnimations(UIElement root, ScaleTransform scale, TranslateTransform translate)
+    {
+        root.BeginAnimation(OpacityProperty, null);
+        scale.BeginAnimation(ScaleTransform.ScaleXProperty, null);
+        scale.BeginAnimation(ScaleTransform.ScaleYProperty, null);
+        translate.BeginAnimation(TranslateTransform.YProperty, null);
+    }
+
+    private void TransitionMainView(bool toLibrary, bool animate)
+    {
+        int version = ++_viewTransitionVersion;
+
+        if (!animate)
+        {
+            ClearLayerAnimations(VinylPlayerRoot, VinylLayerScale, VinylLayerTranslate);
+            ClearLayerAnimations(LibraryHost, LibraryLayerScale, LibraryLayerTranslate);
+
+            if (toLibrary)
+            {
+                VinylPlayerRoot.Visibility = Visibility.Collapsed;
+                VinylPlayerRoot.IsHitTestVisible = false;
+                ApplyPreferredPositionForView(forLibrary: true);
+                LibraryHost.Visibility = Visibility.Visible;
+                LibraryHost.IsHitTestVisible = true;
+                LibraryHost.Opacity = 1.0;
+                LibraryLayerScale.ScaleX = 1.0;
+                LibraryLayerScale.ScaleY = 1.0;
+                LibraryLayerTranslate.Y = 0.0;
             }
             else
             {
@@ -248,9 +316,119 @@ public partial class MainWindow : Window
                     WindowState = WindowState.Normal;
                     SizeToContent = SizeToContent.WidthAndHeight;
                 }
+                LibraryHost.Visibility = Visibility.Collapsed;
+                LibraryHost.IsHitTestVisible = false;
+                ApplyPreferredPositionForView(forLibrary: false);
+                VinylPlayerRoot.Visibility = Visibility.Visible;
+                VinylPlayerRoot.IsHitTestVisible = true;
+                VinylPlayerRoot.Opacity = 1.0;
+                VinylLayerScale.ScaleX = 1.0;
+                VinylLayerScale.ScaleY = 1.0;
+                VinylLayerTranslate.Y = 0.0;
+            }
+
+            if (IsLoaded)
+            {
                 _ = Dispatcher.BeginInvoke(RefreshDwmGlassState, DispatcherPriority.Loaded);
             }
+            return;
         }
+
+        var exitEase = new CubicEase { EasingMode = EasingMode.EaseIn };
+        var enterFadeEase = new CubicEase { EasingMode = EasingMode.EaseOut };
+
+        if (toLibrary)
+        {
+            // Vinyl Player -> Music Library
+            if (VinylPlayerRoot.Visibility != Visibility.Visible)
+            {
+                TransitionMainView(toLibrary: true, animate: false);
+                return;
+            }
+
+            VinylPlayerRoot.IsHitTestVisible = false;
+            TimeSpan outDur = TimeSpan.FromMilliseconds(85);
+            VinylLayerScale.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(0.95, outDur) { EasingFunction = exitEase }, HandoffBehavior.SnapshotAndReplace);
+            VinylLayerScale.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(0.95, outDur) { EasingFunction = exitEase }, HandoffBehavior.SnapshotAndReplace);
+            VinylLayerTranslate.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(-6.0, outDur) { EasingFunction = exitEase }, HandoffBehavior.SnapshotAndReplace);
+
+            var outFade = new DoubleAnimation(0.0, outDur) { EasingFunction = exitEase };
+            outFade.Completed += (_, _) =>
+            {
+                if (version != _viewTransitionVersion)
+                    return;
+
+                ClearLayerAnimations(LibraryHost, LibraryLayerScale, LibraryLayerTranslate);
+                LibraryHost.Opacity = 0.0;
+                VinylPlayerRoot.Visibility = Visibility.Collapsed;
+                LibraryHost.Visibility = Visibility.Visible;
+                LibraryHost.IsHitTestVisible = true;
+                UpdateLayout();
+                ApplyPreferredPositionForView(forLibrary: true);
+                RefreshDwmGlassState();
+
+                // Start entrance synchronously after SizeToContent + move have settled while Opacity was 0.0
+                TimeSpan inDur = TimeSpan.FromMilliseconds(260);
+                BeginViewSplineFrom(LibraryLayerScale, ScaleTransform.ScaleXProperty, 0.94, 1.0, inDur);
+                BeginViewSplineFrom(LibraryLayerScale, ScaleTransform.ScaleYProperty, 0.94, 1.0, inDur);
+                BeginViewSplineFrom(LibraryLayerTranslate, TranslateTransform.YProperty, 14.0, 0.0, inDur);
+                LibraryHost.BeginAnimation(OpacityProperty, new DoubleAnimation(0.0, 1.0, TimeSpan.FromMilliseconds(220)) { EasingFunction = enterFadeEase }, HandoffBehavior.SnapshotAndReplace);
+            };
+            VinylPlayerRoot.BeginAnimation(OpacityProperty, outFade, HandoffBehavior.SnapshotAndReplace);
+        }
+        else
+        {
+            // Music Library (e.g. double-click song / Back) -> Vinyl Player
+            if (LibraryHost.Visibility != Visibility.Visible)
+            {
+                TransitionMainView(toLibrary: false, animate: false);
+                return;
+            }
+
+            LibraryHost.IsHitTestVisible = false;
+            TimeSpan outDur = TimeSpan.FromMilliseconds(95);
+            LibraryLayerScale.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(0.95, outDur) { EasingFunction = exitEase }, HandoffBehavior.SnapshotAndReplace);
+            LibraryLayerScale.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(0.95, outDur) { EasingFunction = exitEase }, HandoffBehavior.SnapshotAndReplace);
+            LibraryLayerTranslate.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(10.0, outDur) { EasingFunction = exitEase }, HandoffBehavior.SnapshotAndReplace);
+
+            var outFade = new DoubleAnimation(0.0, outDur) { EasingFunction = exitEase };
+            outFade.Completed += (_, _) =>
+            {
+                if (version != _viewTransitionVersion)
+                    return;
+
+                ClearLayerAnimations(VinylPlayerRoot, VinylLayerScale, VinylLayerTranslate);
+                VinylPlayerRoot.Opacity = 0.0;
+                LibraryHost.Visibility = Visibility.Collapsed;
+                if (WindowState == WindowState.Maximized)
+                {
+                    WindowState = WindowState.Normal;
+                    SizeToContent = SizeToContent.WidthAndHeight;
+                }
+
+                VinylPlayerRoot.Visibility = Visibility.Visible;
+                VinylPlayerRoot.IsHitTestVisible = true;
+                UpdateLayout();
+                ApplyPreferredPositionForView(forLibrary: false);
+                RefreshDwmGlassState();
+
+                // Start entrance synchronously after SizeToContent + move have settled while Opacity was 0.0
+                TimeSpan inDur = TimeSpan.FromMilliseconds(280);
+                BeginViewSplineFrom(VinylLayerScale, ScaleTransform.ScaleXProperty, 0.91, 1.0, inDur);
+                BeginViewSplineFrom(VinylLayerScale, ScaleTransform.ScaleYProperty, 0.91, 1.0, inDur);
+                BeginViewSplineFrom(VinylLayerTranslate, TranslateTransform.YProperty, 14.0, 0.0, inDur);
+                VinylPlayerRoot.BeginAnimation(OpacityProperty, new DoubleAnimation(0.0, 1.0, TimeSpan.FromMilliseconds(220)) { EasingFunction = enterFadeEase }, HandoffBehavior.SnapshotAndReplace);
+            };
+            LibraryHost.BeginAnimation(OpacityProperty, outFade, HandoffBehavior.SnapshotAndReplace);
+        }
+    }
+
+    private static void BeginViewSplineFrom(Animatable target, DependencyProperty property, double fromValue, double targetValue, TimeSpan duration)
+    {
+        var anim = new DoubleAnimationUsingKeyFrames();
+        anim.KeyFrames.Add(new DiscreteDoubleKeyFrame(fromValue, KeyTime.FromTimeSpan(TimeSpan.Zero)));
+        anim.KeyFrames.Add(new SplineDoubleKeyFrame(targetValue, KeyTime.FromTimeSpan(duration), IosDecelSpline));
+        target.BeginAnimation(property, anim, HandoffBehavior.SnapshotAndReplace);
     }
 
     private void OnLibraryHostSizeChanged(object sender, SizeChangedEventArgs e)

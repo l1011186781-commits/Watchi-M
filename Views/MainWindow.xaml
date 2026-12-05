@@ -34,12 +34,18 @@
               MinHeight="316"
               Background="#01000000"
               TextOptions.TextFormattingMode="Ideal"
-              Visibility="{Binding IsLibraryViewOpen, Converter={StaticResource BoolToVis}, ConverterParameter=Invert}"
+              RenderTransformOrigin="0.5,0.5"
               MouseEnter="OnPlayerAreaMouseEnter"
               MouseLeave="OnPlayerAreaMouseLeave">
             <Grid.LayoutTransform>
                 <ScaleTransform ScaleX="{Binding PlayerScale}" ScaleY="{Binding PlayerScale}" />
             </Grid.LayoutTransform>
+            <Grid.RenderTransform>
+                <TransformGroup>
+                    <ScaleTransform x:Name="VinylLayerScale" ScaleX="1" ScaleY="1" />
+                    <TranslateTransform x:Name="VinylLayerTranslate" Y="0" />
+                </TransformGroup>
+            </Grid.RenderTransform>
 
             <!-- Top-Right Caption Bar (- [ ] X) -->
             <StackPanel x:Name="CaptionButtonsBar"
@@ -129,6 +135,11 @@
                                       IsChecked="{Binding IsTopmost, Mode=OneWay}"
                                       Style="{StaticResource GlowMenuItemStyle}"
                                       Command="{Binding ToggleTopmostCommand}" />
+                            <MenuItem Header="隐藏歌词"
+                                      IsCheckable="True"
+                                      IsChecked="{Binding IsLyricsHidden, Mode=OneWay}"
+                                      Style="{StaticResource GlowMenuItemStyle}"
+                                      Command="{Binding ToggleHideLyricsCommand}" />
                             <MenuItem Header="最小化到托盘"
                                       Style="{StaticResource GlowMenuItemStyle}"
                                       Command="{Binding MinimizeToTrayCommand}" />
@@ -570,8 +581,15 @@
         <Grid x:Name="LibraryHost"
               Margin="0"
               TextOptions.TextFormattingMode="Display"
+              RenderTransformOrigin="0.5,0.5"
               SizeChanged="OnLibraryHostSizeChanged"
-              Visibility="{Binding IsLibraryViewOpen, Converter={StaticResource BoolToVis}}">
+              Visibility="Collapsed">
+            <Grid.RenderTransform>
+                <TransformGroup>
+                    <ScaleTransform x:Name="LibraryLayerScale" ScaleX="1" ScaleY="1" />
+                    <TranslateTransform x:Name="LibraryLayerTranslate" Y="0" />
+                </TransformGroup>
+            </Grid.RenderTransform>
             <Grid.Style>
                 <Style TargetType="Grid">
                     <Setter Property="Width" Value="{Binding LibraryWidth}" />

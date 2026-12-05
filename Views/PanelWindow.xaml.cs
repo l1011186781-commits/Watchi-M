@@ -18,11 +18,16 @@ namespace WatchiM.Views;
 /// </summary>
 public partial class PanelWindow : Window
 {
+    private static readonly KeySpline IosDecelSpline = CreateFrozenSpline(0.22, 1.0, 0.36, 1.0);
+
     private readonly PanelViewModel _viewModel;
     private readonly MainViewModel _mainViewModel;
     private Window? _ownerWindow;
     private bool _suppressDeactivateAutoHide;
     private bool _isFadingOut;
+    private bool _isPositioningProgrammatically;
+    private int _panelAnimVersion;
+    private int _lastTabIndex;
 
     public PanelWindow(PanelViewModel viewModel, MainViewModel mainViewModel, Services.ThemeService? themeService = null)
     {
@@ -30,11 +35,13 @@ public partial class PanelWindow : Window
         InitializeComponent();
         _viewModel = viewModel;
         _mainViewModel = mainViewModel;
+        _lastTabIndex = _viewModel.SelectedTabIndex;
         DataContext = _viewModel;
 
         _viewModel.PropertyChanged += OnViewModelPropertyChanged;
         _mainViewModel.PropertyChanged += OnMainViewModelPropertyChanged;
         Loaded += (_, _) => SyncPinAndTopmostState();
+        LocationChanged += OnPanelLocationChanged;
         Closed += (_, _) =>
         {
             _viewModel.PropertyChanged -= OnViewModelPropertyChanged;
@@ -42,27 +49,47 @@ public partial class PanelWindow : Window
         };
     }
 
+    private static KeySpline CreateFrozenSpline(double x1, double y1, double x2, double y2)
+    {
+        var spline = new KeySpline(x1, y1, x2, y2);
+        spline.Freeze();
+        return spline;
+    }
+
     public void ShowWithFade(Window owner)
     {
         _ownerWindow = owner;
         SyncPinAndTopmostState();
 
+        int version = ++_panelAnimVersion;
         _isFadingOut = false;
-        PositionNearOwner(owner);
+        RestoreOrPositionNearOwner(owner);
         if (!IsVisible)
         {
+            BeginAnimation(OpacityProperty, null);
+            PanelScale.BeginAnimation(ScaleTransform.ScaleXProperty, null);
+            PanelScale.BeginAnimation(ScaleTransform.ScaleYProperty, null);
+            PanelTranslate.BeginAnimation(TranslateTransform.YProperty, null);
             Opacity = 0;
+            PanelScale.ScaleX = 0.92;
+            PanelScale.ScaleY = 0.92;
+            PanelTranslate.Y = 14.0;
             Show();
         }
         SyncPinAndTopmostState();
         Activate();
         _mainViewModel.IsPanelOpen = true;
 
+        TimeSpan openDur = TimeSpan.FromMilliseconds(260);
+        BeginPanelSpline(PanelScale, ScaleTransform.ScaleXProperty, 1.0, openDur);
+        BeginPanelSpline(PanelScale, ScaleTransform.ScaleYProperty, 1.0, openDur);
+        BeginPanelSpline(PanelTranslate, TranslateTransform.YProperty, 0.0, openDur);
+
         var fadeIn = new DoubleAnimation(1.0, TimeSpan.FromMilliseconds(200))
         {
             EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
         };
-        BeginAnimation(OpacityProperty, fadeIn);
+        BeginAnimation(OpacityProperty, fadeIn, HandoffBehavior.SnapshotAndReplace);
     }
 
     /// <summary>
@@ -97,8 +124,45 @@ public partial class PanelWindow : Window
     {
         if (e.PropertyName == nameof(PanelViewModel.IsPinned))
         {
-            Dispatcher.BeginInvoke(SyncPinAndTopmostState);
+            SyncPinAndTopmostState();
         }
+        else if (e.PropertyName == nameof(PanelViewModel.SelectedTabIndex))
+        {
+            int nextTab = _viewModel.SelectedTabIndex;
+            int delta = nextTab - _lastTabIndex;
+            _lastTabIndex = nextTab;
+            if (delta != 0 && IsVisible)
+            {
+                AnimateTabTransition(delta > 0 ? 1 : -1);
+            }
+        }
+    }
+
+    private void AnimateTabTransition(int direction)
+    {
+        double startX = direction >= 0 ? 22.0 : -22.0;
+        TimeSpan dur = TimeSpan.FromMilliseconds(220);
+
+        PanelTabTranslate.BeginAnimation(TranslateTransform.XProperty, null);
+        PanelTabTranslate.X = startX;
+        BeginPanelSpline(PanelTabTranslate, TranslateTransform.XProperty, 0.0, dur);
+
+        PanelTabViewport.BeginAnimation(OpacityProperty, null);
+        PanelTabViewport.Opacity = 0.25;
+        PanelTabViewport.BeginAnimation(
+            OpacityProperty,
+            new DoubleAnimation(1.0, TimeSpan.FromMilliseconds(180))
+            {
+                EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+            },
+            HandoffBehavior.SnapshotAndReplace);
+    }
+
+    private static void BeginPanelSpline(Animatable target, DependencyProperty property, double targetValue, TimeSpan duration)
+    {
+        var anim = new DoubleAnimationUsingKeyFrames();
+        anim.KeyFrames.Add(new SplineDoubleKeyFrame(targetValue, KeyTime.FromTimeSpan(duration), IosDecelSpline));
+        target.BeginAnimation(property, anim, HandoffBehavior.SnapshotAndReplace);
     }
 
     private void OnMainViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
@@ -114,28 +178,52 @@ public partial class PanelWindow : Window
         if (!IsVisible || _isFadingOut)
             return;
 
+        int version = ++_panelAnimVersion;
         _isFadingOut = true;
         _mainViewModel.IsPanelOpen = false;
 
-        var fadeOut = new DoubleAnimation(0.0, TimeSpan.FromMilliseconds(180))
+        TimeSpan closeDur = TimeSpan.FromMilliseconds(180);
+        var closeEase = new CubicEase { EasingMode = EasingMode.EaseIn };
+
+        PanelScale.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(0.94, closeDur) { EasingFunction = closeEase }, HandoffBehavior.SnapshotAndReplace);
+        PanelScale.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(0.94, closeDur) { EasingFunction = closeEase }, HandoffBehavior.SnapshotAndReplace);
+        PanelTranslate.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(10.0, closeDur) { EasingFunction = closeEase }, HandoffBehavior.SnapshotAndReplace);
+
+        var fadeOut = new DoubleAnimation(0.0, closeDur)
         {
-            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseIn }
+            EasingFunction = closeEase
         };
         fadeOut.Completed += (_, _) =>
         {
-            if (_isFadingOut)
+            if (version == _panelAnimVersion && _isFadingOut)
             {
                 _isFadingOut = false;
                 Hide();
             }
         };
-        BeginAnimation(OpacityProperty, fadeOut);
+        BeginAnimation(OpacityProperty, fadeOut, HandoffBehavior.SnapshotAndReplace);
     }
 
     public void SyncPositionWithOwner(Window owner)
     {
-        if (!IsVisible)
+        if (!IsVisible || _viewModel.IsPinned || (_viewModel.PanelWindowLeft.HasValue && _viewModel.PanelWindowTop.HasValue))
             return;
+
+        PositionNearOwner(owner);
+    }
+
+    private void RestoreOrPositionNearOwner(Window owner)
+    {
+        if (_viewModel.PanelWindowLeft.HasValue && _viewModel.PanelWindowTop.HasValue)
+        {
+            (double left, double top) = SettingsService.EnsureWithinWorkArea(
+                _viewModel.PanelWindowLeft,
+                _viewModel.PanelWindowTop,
+                Width,
+                Height);
+            SetWindowPositionProgrammatically(left, top);
+            return;
+        }
 
         PositionNearOwner(owner);
     }
@@ -154,8 +242,47 @@ public partial class PanelWindow : Window
             desiredTop = owner.Top - Height + 6;
         }
 
-        Left = Math.Clamp(desiredLeft, workArea.Left, Math.Max(workArea.Left, workArea.Right - Width));
-        Top = Math.Clamp(desiredTop, workArea.Top, Math.Max(workArea.Top, workArea.Bottom - Height));
+        double clampedLeft = Math.Clamp(desiredLeft, workArea.Left, Math.Max(workArea.Left, workArea.Right - Width));
+        double clampedTop = Math.Clamp(desiredTop, workArea.Top, Math.Max(workArea.Top, workArea.Bottom - Height));
+        SetWindowPositionProgrammatically(clampedLeft, clampedTop);
+    }
+
+    private void SetWindowPositionProgrammatically(double left, double top)
+    {
+        _isPositioningProgrammatically = true;
+        try
+        {
+            Left = left;
+            Top = top;
+        }
+        finally
+        {
+            _isPositioningProgrammatically = false;
+        }
+    }
+
+    private void OnPanelLocationChanged(object? sender, EventArgs e)
+    {
+        if (_isPositioningProgrammatically || !IsVisible || !IsLoaded || Left <= -10000 || Top <= -10000)
+            return;
+
+        _viewModel.PanelWindowLeft = Left;
+        _viewModel.PanelWindowTop = Top;
+        _mainViewModel.RequestPersistState();
+    }
+
+    private void OnPresetNameKeyDown(object sender, System.Windows.Input.KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter)
+        {
+            _viewModel.ConfirmSaveCustomPresetCommand.Execute(null);
+            e.Handled = true;
+        }
+        else if (e.Key == Key.Escape)
+        {
+            _viewModel.CancelSaveCustomPresetCommand.Execute(null);
+            e.Handled = true;
+        }
     }
 
     private void OnWindowDeactivated(object? sender, EventArgs e)
