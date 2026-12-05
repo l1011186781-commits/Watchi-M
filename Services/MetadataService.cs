@@ -15,6 +15,7 @@ namespace WatchiM.Services;
 /// </summary>
 public sealed class MetadataService
 {
+    public const int LibraryCoverPixelWidth = 320;
     private static readonly object CacheWriteGate = new();
 
     public TrackItem ReadTrackMetadata(string filePath)
@@ -106,12 +107,12 @@ public sealed class MetadataService
         {
             byte[] hash = SHA256.HashData(picBytes);
             string hashName = Convert.ToHexString(hash)[..16].ToLowerInvariant();
-            string cachePath = Path.Combine(coverCacheDir, $"{hashName}.png");
+            string cachePath = Path.Combine(coverCacheDir, $"{hashName}_hd.png");
 
             if (File.Exists(cachePath))
                 return cachePath;
 
-            BitmapSource? thumb = DecodeImageBytes(picBytes, 96);
+            BitmapSource? thumb = DecodeImageBytes(picBytes, LibraryCoverPixelWidth);
             if (thumb == null)
                 return null;
 
@@ -164,18 +165,24 @@ public sealed class MetadataService
             Directory.CreateDirectory(coverCacheDir);
             byte[] hash = SHA256.HashData(pic.Data.Data);
             string hashName = Convert.ToHexString(hash)[..16].ToLowerInvariant();
-            string cachePath = Path.Combine(coverCacheDir, $"{hashName}.png");
+            string cachePath = Path.Combine(coverCacheDir, $"{hashName}_hd.png");
 
             if (!File.Exists(cachePath))
             {
-                BitmapSource? thumb = DecodeImageBytes(pic.Data.Data, 96);
+                BitmapSource? thumb = DecodeImageBytes(pic.Data.Data, LibraryCoverPixelWidth);
                 if (thumb == null)
                     return null;
 
-                var encoder = new PngBitmapEncoder();
-                encoder.Frames.Add(BitmapFrame.Create(thumb));
-                using var fs = File.Create(cachePath);
-                encoder.Save(fs);
+                lock (CacheWriteGate)
+                {
+                    if (!File.Exists(cachePath))
+                    {
+                        var encoder = new PngBitmapEncoder();
+                        encoder.Frames.Add(BitmapFrame.Create(thumb));
+                        using var fs = File.Create(cachePath);
+                        encoder.Save(fs);
+                    }
+                }
             }
 
             return cachePath;
@@ -196,7 +203,7 @@ public sealed class MetadataService
             var bitmap = new BitmapImage();
             bitmap.BeginInit();
             bitmap.CacheOption = BitmapCacheOption.OnLoad;
-            bitmap.DecodePixelWidth = 96;
+            bitmap.DecodePixelWidth = LibraryCoverPixelWidth;
             bitmap.UriSource = new Uri(cachePath!, UriKind.Absolute);
             bitmap.EndInit();
             bitmap.Freeze();

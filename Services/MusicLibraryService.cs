@@ -145,6 +145,18 @@ public sealed class MusicLibraryService
                             }
                         }
 
+                        if (!string.IsNullOrWhiteSpace(song.CoverCachePath) &&
+                            !song.CoverCachePath.EndsWith("_hd.png", StringComparison.OrdinalIgnoreCase))
+                        {
+                            string hdCandidate = Path.Combine(
+                                _coverCacheDir,
+                                Path.GetFileNameWithoutExtension(song.CoverCachePath) + "_hd.png");
+                            if (File.Exists(hdCandidate))
+                            {
+                                song.CoverCachePath = hdCandidate;
+                            }
+                        }
+
                         song.CoverThumbnail = MetadataService.LoadThumbnail(song.CoverCachePath);
                         validSongsBag.Add(song);
                         await validatedChannel.Writer.WriteAsync(song, ct).ConfigureAwait(false);
@@ -195,6 +207,48 @@ public sealed class MusicLibraryService
         {
             _saveLock.Release();
         }
+    }
+
+    /// <summary>
+    /// Upgrades legacy 96px cover caches to 320px HD thumbnails in parallel background threads.
+    /// </summary>
+    public async Task<bool> UpgradeLegacyThumbnailsAsync(CancellationToken cancellationToken = default)
+    {
+        List<LibrarySong> legacySongs = Data.Songs
+            .Where(s => !string.IsNullOrWhiteSpace(s.CoverCachePath) &&
+                        !s.CoverCachePath.EndsWith("_hd.png", StringComparison.OrdinalIgnoreCase) &&
+                        File.Exists(s.FilePath))
+            .ToList();
+
+        if (legacySongs.Count == 0)
+            return false;
+
+        int upgradedCount = 0;
+        var parallelOptions = new ParallelOptions
+        {
+            MaxDegreeOfParallelism = Math.Max(2, Environment.ProcessorCount / 2),
+            CancellationToken = cancellationToken
+        };
+
+        await Parallel.ForEachAsync(legacySongs, parallelOptions, (song, _) =>
+        {
+            string? hdPath = _metadataService.SaveThumbnailToCache(song.FilePath, _coverCacheDir);
+            if (!string.IsNullOrWhiteSpace(hdPath))
+            {
+                song.CoverCachePath = hdPath;
+                song.CoverThumbnail = MetadataService.LoadThumbnail(hdPath);
+                Interlocked.Increment(ref upgradedCount);
+            }
+            return ValueTask.CompletedTask;
+        }).ConfigureAwait(false);
+
+        if (upgradedCount > 0)
+        {
+            await SaveAsync().ConfigureAwait(false);
+            return true;
+        }
+
+        return false;
     }
 
     public async Task<IReadOnlyList<LibrarySong>> ScanFoldersAsync(
@@ -407,10 +461,10 @@ public sealed class MusicLibraryService
     public void RemoveSongFromLibrary(LibrarySong song)
     {
         string full = Path.GetFullPath(song.FilePath);
-        Data.Songs.RemoveAll(s => string.Equals(Path.GetFullPath(s.FilePath), full, StringComparison.OrdinalIgnoreCase));
+        Data.Songs.RemoveAll(s => string.Equals(Path.GetFullPath(s.FilePath), full, StringComparer.OrdinalIgnoreCase));
         foreach (CustomPlaylist playlist in Data.Playlists)
         {
-            playlist.SongPaths.RemoveAll(p => string.Equals(Path.GetFullPath(p), full, StringComparison.OrdinalIgnoreCase));
+            playlist.SongPaths.RemoveAll(p => string.Equals(Path.GetFullPath(p), full, StringComparer.OrdinalIgnoreCase));
         }
         Save();
     }
@@ -445,7 +499,7 @@ public sealed class MusicLibraryService
     public void RemoveSongFromPlaylist(CustomPlaylist playlist, LibrarySong song)
     {
         string full = Path.GetFullPath(song.FilePath);
-        playlist.SongPaths.RemoveAll(p => string.Equals(Path.GetFullPath(p), full, StringComparison.OrdinalIgnoreCase));
+        playlist.SongPaths.RemoveAll(p => string.Equals(Path.GetFullPath(p), full, StringComparer.OrdinalIgnoreCase));
         Save();
     }
 

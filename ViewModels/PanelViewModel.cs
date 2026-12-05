@@ -26,7 +26,16 @@ public partial class PanelViewModel : ObservableObject, IDisposable
     public MainViewModel Player => _mainViewModel;
     public ObservableCollection<AudioDeviceInfo> OutputDevices { get; } = [];
     public ObservableCollection<EqualizerBand> EqualizerBands { get; } = [];
-    public IReadOnlyList<EqualizerPreset> Presets { get; } = EqualizerPreset.CreateDefaults();
+    public ObservableCollection<EqualizerPreset> Presets { get; } = new(EqualizerPreset.CreateDefaults());
+
+    public double? PanelWindowLeft { get; set; }
+    public double? PanelWindowTop { get; set; }
+
+    [ObservableProperty]
+    private bool _isCreatingPreset;
+
+    [ObservableProperty]
+    private string _newPresetName = string.Empty;
 
     [ObservableProperty]
     private int _selectedTabIndex;
@@ -94,6 +103,27 @@ public partial class PanelViewModel : ObservableObject, IDisposable
             IsEqualizerEnabled = settings.IsEqualizerEnabled;
             IsSoftLimiterEnabled = settings.IsSoftLimiterEnabled;
             VinylSecondsPerRevolution = settings.VinylSecondsPerRevolution;
+            PanelWindowLeft = settings.PanelWindowLeft;
+            PanelWindowTop = settings.PanelWindowTop;
+
+            // Load user-defined custom presets after defaults
+            for (int i = Presets.Count - 1; i >= 0; i--)
+            {
+                if (Presets[i].IsCustom)
+                    Presets.RemoveAt(i);
+            }
+            if (settings.CustomEqualizerPresets != null)
+            {
+                foreach (CustomEqualizerPresetData custom in settings.CustomEqualizerPresets)
+                {
+                    if (string.IsNullOrWhiteSpace(custom.Name) || custom.Gains == null || custom.Gains.Length != 10)
+                        continue;
+                    if (Presets.Any(p => string.Equals(p.Name, custom.Name.Trim(), StringComparison.OrdinalIgnoreCase)))
+                        continue;
+                    double[] clamped = custom.Gains.Select(g => Math.Clamp(g, -12.0, 12.0)).ToArray();
+                    Presets.Add(new EqualizerPreset(custom.Name.Trim(), clamped, isCustom: true));
+                }
+            }
 
             for (int i = 0; i < 10 && i < settings.EqualizerGains.Length; i++)
             {
@@ -112,6 +142,15 @@ public partial class PanelViewModel : ObservableObject, IDisposable
 
     public double[] ExportEqualizerGains()
         => EqualizerBands.Select(b => b.GainDb).ToArray();
+
+    public List<CustomEqualizerPresetData> ExportCustomPresets()
+        => Presets.Where(p => p.IsCustom)
+                  .Select(p => new CustomEqualizerPresetData
+                  {
+                      Name = p.Name,
+                      Gains = p.Gains.ToArray()
+                  })
+                  .ToList();
 
     [RelayCommand]
     private void SelectTab(string indexStr)
@@ -248,6 +287,71 @@ public partial class PanelViewModel : ObservableObject, IDisposable
         }
 
         SetActivePreset("原声");
+        _mainViewModel.RequestPersistState();
+    }
+
+    [RelayCommand]
+    private void BeginSaveCustomPreset()
+    {
+        NewPresetName = string.Empty;
+        IsCreatingPreset = true;
+    }
+
+    [RelayCommand]
+    private void CancelSaveCustomPreset()
+    {
+        IsCreatingPreset = false;
+        NewPresetName = string.Empty;
+    }
+
+    [RelayCommand]
+    private void ConfirmSaveCustomPreset()
+    {
+        string name = NewPresetName.Trim();
+        IsCreatingPreset = false;
+
+        if (string.IsNullOrEmpty(name))
+        {
+            int idx = 1;
+            while (Presets.Any(p => string.Equals(p.Name, $"自定义{idx}", StringComparison.OrdinalIgnoreCase)))
+            {
+                idx++;
+            }
+            name = $"自定义{idx}";
+        }
+
+        // Prevent overwriting built-in presets
+        EqualizerPreset? existing = Presets.FirstOrDefault(p => string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase));
+        if (existing != null && !existing.IsCustom)
+        {
+            name = $"{name} (自定义)";
+            existing = Presets.FirstOrDefault(p => string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase));
+        }
+
+        double[] gains = ExportEqualizerGains();
+        if (existing != null && existing.IsCustom)
+        {
+            int pos = Presets.IndexOf(existing);
+            Presets[pos] = new EqualizerPreset(name, gains, isActive: true, isCustom: true);
+        }
+        else
+        {
+            Presets.Add(new EqualizerPreset(name, gains, isActive: true, isCustom: true));
+        }
+
+        SetActivePreset(name);
+        _mainViewModel.RequestPersistState();
+    }
+
+    [RelayCommand]
+    private void DeleteCustomPreset(EqualizerPreset? preset)
+    {
+        if (preset == null || !preset.IsCustom)
+            return;
+
+        Presets.Remove(preset);
+        SyncActivePresetFromGains();
+        _mainViewModel.RequestPersistState();
     }
 
     private void SetActivePreset(string name)

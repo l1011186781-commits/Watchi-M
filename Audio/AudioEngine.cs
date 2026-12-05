@@ -25,6 +25,8 @@ public sealed class AudioEngine : IDisposable
 
         public WaveFormat WaveFormat => _decoded.SampleProvider.WaveFormat;
 
+        public bool HasPendingSeek => Interlocked.Read(ref _pendingSeekTicks) >= 0;
+
         public TimeSpan LastKnownTime => TimeSpan.FromTicks(Interlocked.Read(ref _lastTimeTicks));
 
         public void RequestSeek(TimeSpan target)
@@ -88,6 +90,10 @@ public sealed class AudioEngine : IDisposable
     private volatile bool _isLoadedCached;
     private volatile bool _suppressPlaybackStopped;
     private volatile bool _disposed;
+    private long _clockAnchorMediaTicks;
+    private long _clockAnchorHwSecBits;
+    private long _hwAvgBytesPerSec;
+    private volatile bool _hwClockBroken;
 
     public event EventHandler? TrackEnded;
     public event EventHandler<bool>? PlaybackStateChanged;
@@ -98,7 +104,57 @@ public sealed class AudioEngine : IDisposable
 
     public bool IsLoaded => _isLoadedCached;
 
-    public TimeSpan CurrentTime => _decoderProvider?.LastKnownTime ?? TimeSpan.Zero;
+    public TimeSpan CurrentTime
+    {
+        get
+        {
+            SeekableDecoderProvider? decoder = _decoderProvider;
+            WasapiOut? output = _wasapiOut;
+            if (decoder == null)
+                return TimeSpan.Zero;
+
+            TimeSpan decoderTime = decoder.LastKnownTime;
+            long avgBytes = Interlocked.Read(ref _hwAvgBytesPerSec);
+            if (output == null || avgBytes <= 0 || _hwClockBroken)
+                return decoderTime;
+
+            long anchorTicks = Interlocked.Read(ref _clockAnchorMediaTicks);
+            TimeSpan anchorTime = TimeSpan.FromTicks(anchorTicks);
+            if (decoder.HasPendingSeek)
+                return anchorTime;
+
+            try
+            {
+                long hwBytes = output.GetPosition();
+                if (hwBytes <= 0)
+                {
+                    // If driver clock stays at 0 even after >500ms decoded ahead while playing, fall back to decoder clock.
+                    if (_isPlayingCached && (decoderTime - anchorTime) > TimeSpan.FromMilliseconds(500))
+                    {
+                        _hwClockBroken = true;
+                        return decoderTime;
+                    }
+                    return anchorTime;
+                }
+
+                double hwSec = (double)hwBytes / avgBytes;
+                double anchorHwSec = BitConverter.Int64BitsToDouble(Interlocked.Read(ref _clockAnchorHwSecBits));
+                double elapsedSinceAnchor = Math.Max(0.0, hwSec - anchorHwSec);
+                TimeSpan hwSynced = anchorTime + TimeSpan.FromSeconds(elapsedSinceAnchor);
+                TimeSpan total = _cachedTotalTime;
+                if (total > TimeSpan.Zero && hwSynced > total)
+                {
+                    hwSynced = total;
+                }
+                return hwSynced;
+            }
+            catch
+            {
+                _hwClockBroken = true;
+                return decoderTime;
+            }
+        }
+    }
 
     public TimeSpan TotalTime => _cachedTotalTime;
 
@@ -316,7 +372,25 @@ public sealed class AudioEngine : IDisposable
                     return;
                 }
 
-                // Execute decoder reposition exclusively on the audio render thread to prevent COM apartment deadlocks.
+                // Execute decoder reposition exclusively on the audio render thread to prevent COM apartment deadlocks,
+                // and re-anchor hardware clock accounting for remaining queued buffer frames (~25-30ms).
+                double hwSecNow = 0.0;
+                long avgBytes = Interlocked.Read(ref _hwAvgBytesPerSec);
+                if (_wasapiOut != null && avgBytes > 0 && !_hwClockBroken)
+                {
+                    try
+                    {
+                        hwSecNow = (double)_wasapiOut.GetPosition() / avgBytes;
+                    }
+                    catch
+                    {
+                        _hwClockBroken = true;
+                    }
+                }
+                double bufferTailSec = _isExclusiveActuallyActive ? 0.025 : 0.030;
+                Interlocked.Exchange(ref _clockAnchorMediaTicks, target.Ticks);
+                Interlocked.Exchange(ref _clockAnchorHwSecBits, BitConverter.DoubleToInt64Bits(hwSecNow + bufferTailSec));
+
                 _decoderProvider.RequestSeek(target);
             }
         });
@@ -396,6 +470,12 @@ public sealed class AudioEngine : IDisposable
             _wasapiOut.PlaybackStopped += OnWasapiPlaybackStopped;
             _isExclusiveActuallyActive = exclusiveActive;
             _isLoadedCached = true;
+
+            long hwBytesPerSec = output.OutputWaveFormat?.AverageBytesPerSecond ?? 0;
+            Interlocked.Exchange(ref _hwAvgBytesPerSec, hwBytesPerSec);
+            Interlocked.Exchange(ref _clockAnchorMediaTicks, clampedStart.Ticks);
+            Interlocked.Exchange(ref _clockAnchorHwSecBits, BitConverter.DoubleToInt64Bits(0.0));
+            _hwClockBroken = hwBytesPerSec <= 0;
 
             PublishStatusLocked(decoded, device.FriendlyName, actualRate, actualBits);
 
@@ -634,6 +714,10 @@ public sealed class AudioEngine : IDisposable
             _softLimiter = null;
             _volumeProvider = null;
             _cachedTotalTime = TimeSpan.Zero;
+            Interlocked.Exchange(ref _hwAvgBytesPerSec, 0);
+            Interlocked.Exchange(ref _clockAnchorMediaTicks, 0);
+            Interlocked.Exchange(ref _clockAnchorHwSecBits, 0);
+            _hwClockBroken = false;
         }
         finally
         {
