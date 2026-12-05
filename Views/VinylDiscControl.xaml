@@ -1,0 +1,247 @@
+<UserControl x:Class="WatchiM.Views.VinylDiscControl"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:po="http://schemas.microsoft.com/winfx/2006/xaml/presentation/options"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             mc:Ignorable="po"
+             Width="252" Height="252"
+             Background="#01000000"
+             AllowDrop="True">
+    <Grid Width="252" Height="252">
+        <!-- 5. Soft Floating Drop Shadow beneath entire vinyl disc (GPU BitmapCache eliminates per-frame blur re-render, 100% identical look) -->
+        <Grid Width="252" Height="252" IsHitTestVisible="False">
+            <Grid.CacheMode>
+                <BitmapCache EnableClearType="False" RenderAtScale="1.0" />
+            </Grid.CacheMode>
+            <Ellipse Width="214" Height="214"
+                     Fill="#8007090F"
+                     IsHitTestVisible="False">
+                <Ellipse.Effect>
+                    <DropShadowEffect BlurRadius="22" ShadowDepth="5" Direction="270" Color="#04060C" Opacity="0.68" />
+                </Ellipse.Effect>
+            </Ellipse>
+        </Grid>
+
+        <!-- 7. Rotating Disc + Label (Spindle hole and curved light gloss stay stationary) -->
+        <Grid x:Name="RotatingDiscRoot"
+              Width="214" Height="214"
+              RenderTransformOrigin="0.5,0.5">
+            <Grid.RenderTransform>
+                <RotateTransform x:Name="DiscRotateTransform" Angle="0" />
+            </Grid.RenderTransform>
+
+            <!-- 4. Cached Outer Vinyl Grooves -->
+            <Grid x:Name="StaticGroovesContainer" Width="214" Height="214">
+                <Grid.CacheMode>
+                    <BitmapCache EnableClearType="False" RenderAtScale="2.0" />
+                </Grid.CacheMode>
+                <Ellipse Width="214" Height="214" Stroke="#35CBD5E1" StrokeThickness="0.9">
+                    <Ellipse.Fill>
+                        <RadialGradientBrush po:Freeze="True">
+                            <GradientStop Color="#0D1017" Offset="0.68" />
+                            <GradientStop Color="#161B25" Offset="0.83" />
+                            <GradientStop Color="#0D1017" Offset="0.96" />
+                            <GradientStop Color="#1E2432" Offset="1.0" />
+                        </RadialGradientBrush>
+                    </Ellipse.Fill>
+                </Ellipse>
+                <Canvas x:Name="GroovesCanvas" Width="214" Height="214" IsHitTestVisible="False" />
+            </Grid>
+
+            <!-- 1. Circular Center Label (148x148 proportional crop, no stretching) -->
+            <Grid x:Name="AlbumCoverArea"
+                  Width="148" Height="148"
+                  Background="#01000000"
+                  Cursor="Hand">
+                <Grid.Clip>
+                    <EllipseGeometry Center="74,74" RadiusX="74" RadiusY="74" />
+                </Grid.Clip>
+
+                <!-- Default Label Pattern when no cover art is present -->
+                <Grid Background="#141822">
+                    <Ellipse Width="110" Height="110" Stroke="#24CBD5E1" StrokeThickness="1" />
+                    <Ellipse Width="68" Height="68" Stroke="#18CBD5E1" StrokeThickness="1" />
+                    <Path Data="M 7,2 L 7,12 A 2.5,2.2 0 1 1 5.5,10 L 5.5,3.5 L 13,2 L 13,10.5 A 2.5,2.2 0 1 1 11.5,8.5 L 11.5,1.2 Z"
+                          Stroke="#7C879B"
+                          StrokeThickness="1.4"
+                          StrokeStartLineCap="Round"
+                          StrokeEndLineCap="Round"
+                          StrokeLineJoin="Round"
+                          Width="22" Height="22"
+                          Stretch="Uniform"
+                          HorizontalAlignment="Center"
+                          VerticalAlignment="Center"
+                          Margin="0,-30,0,0" />
+                </Grid>
+
+                <!-- Dual-layer Cover Art with smooth crossfade -->
+                <Image x:Name="CoverLayerA"
+                       Stretch="UniformToFill"
+                       HorizontalAlignment="Center"
+                       VerticalAlignment="Center"
+                       RenderOptions.BitmapScalingMode="HighQuality"
+                       Opacity="0" />
+                <Image x:Name="CoverLayerB"
+                       Stretch="UniformToFill"
+                       HorizontalAlignment="Center"
+                       VerticalAlignment="Center"
+                       RenderOptions.BitmapScalingMode="HighQuality"
+                       Opacity="0" />
+
+                <!-- 5. Subtle Printed Label Inner Shadow Vignette (creates recessed depth without blurring text/art) -->
+                <Ellipse Width="148" Height="148" IsHitTestVisible="False">
+                    <Ellipse.Fill>
+                        <RadialGradientBrush>
+                            <GradientStop Color="#00000000" Offset="0.80" />
+                            <GradientStop Color="#22000000" Offset="0.93" />
+                            <GradientStop Color="#58000000" Offset="1.00" />
+                        </RadialGradientBrush>
+                    </Ellipse.Fill>
+                </Ellipse>
+                <Ellipse Width="148" Height="148"
+                         Stroke="#30000000"
+                         StrokeThickness="1.5"
+                         IsHitTestVisible="False" />
+            </Grid>
+
+            <!-- 6. Auto-Activated Bright Rim when cover art is overall dark -->
+            <Ellipse x:Name="DarkCoverLiftRing"
+                     Width="148.5" Height="148.5"
+                     Stroke="#A8E2ECFA"
+                     StrokeThickness="1.5"
+                     Opacity="0"
+                     IsHitTestVisible="False" />
+
+            <!-- 2. Separator Rings: 2px 40% white inner bright ring + 1px dark outer ring -->
+            <Ellipse Width="150" Height="150"
+                     Stroke="#66FFFFFF"
+                     StrokeThickness="2"
+                     IsHitTestVisible="False" />
+            <Ellipse Width="153" Height="153"
+                     Stroke="#D804060B"
+                     StrokeThickness="1"
+                     IsHitTestVisible="False" />
+        </Grid>
+
+        <!-- 4. Static Curved Arc Highlight (GPU BitmapCache + Frozen resources, identical visual) -->
+        <Grid Width="214" Height="214" IsHitTestVisible="False">
+            <Grid.CacheMode>
+                <BitmapCache EnableClearType="False" RenderAtScale="1.5" />
+            </Grid.CacheMode>
+            <Grid.Clip>
+                <EllipseGeometry po:Freeze="True" Center="107,107" RadiusX="106.5" RadiusY="106.5" />
+            </Grid.Clip>
+
+            <!-- Curved specular crescent sweeping top-left -> bottom-right -->
+            <Path Data="M 14,128 A 104,104 0 0 1 134,8 A 118,118 0 0 0 14,128 Z"
+                  IsHitTestVisible="False">
+                <Path.Fill>
+                    <LinearGradientBrush po:Freeze="True" StartPoint="0.1,0.1" EndPoint="0.9,0.9">
+                        <GradientStop Color="#2CFFFFFF" Offset="0.0" />
+                        <GradientStop Color="#14E2E8F0" Offset="0.5" />
+                        <GradientStop Color="#00FFFFFF" Offset="1.0" />
+                    </LinearGradientBrush>
+                </Path.Fill>
+            </Path>
+
+            <!-- Diagonal sheen across vinyl grooves fading from top-left to bottom-right -->
+            <Ellipse Width="212" Height="212">
+                <Ellipse.Clip>
+                    <CombinedGeometry GeometryCombineMode="Exclude">
+                        <CombinedGeometry.Geometry1>
+                            <EllipseGeometry Center="106,106" RadiusX="106" RadiusY="106" />
+                        </CombinedGeometry.Geometry1>
+                        <CombinedGeometry.Geometry2>
+                            <EllipseGeometry Center="106,106" RadiusX="75.5" RadiusY="75.5" />
+                        </CombinedGeometry.Geometry2>
+                    </CombinedGeometry>
+                </Ellipse.Clip>
+                <Ellipse.Fill>
+                    <LinearGradientBrush StartPoint="0.08,0.08" EndPoint="0.92,0.92">
+                        <GradientStop Color="#26FFFFFF" Offset="0.00" />
+                        <GradientStop Color="#12E2E8F0" Offset="0.28" />
+                        <GradientStop Color="#00FFFFFF" Offset="0.54" />
+                        <GradientStop Color="#0EE2E8F0" Offset="0.82" />
+                        <GradientStop Color="#00FFFFFF" Offset="1.00" />
+                    </LinearGradientBrush>
+                </Ellipse.Fill>
+            </Ellipse>
+        </Grid>
+
+        <!-- 3 & 7. Adaptive Non-Rotating Center Spindle (Frosted Cap / Subtle Hole / Smart Avoidance / Hidden) -->
+        <Grid x:Name="SpindleRoot"
+              HorizontalAlignment="Center"
+              VerticalAlignment="Center"
+              RenderTransformOrigin="0.5,0.5"
+              IsHitTestVisible="False">
+            <Grid.RenderTransform>
+                <ScaleTransform x:Name="SpindleAvoidanceScale" ScaleX="1.0" ScaleY="1.0" />
+            </Grid.RenderTransform>
+
+            <!-- Soft translucent diffuser veil activated during smart center avoidance -->
+            <Ellipse x:Name="SpindleAvoidanceVeil"
+                     Width="22" Height="22"
+                     Opacity="0"
+                     IsHitTestVisible="False">
+                <Ellipse.Fill>
+                    <RadialGradientBrush>
+                        <GradientStop Color="#44FFFFFF" Offset="0.0" />
+                        <GradientStop Color="#22E2E8F0" Offset="0.55" />
+                        <GradientStop Color="#00FFFFFF" Offset="1.0" />
+                    </RadialGradientBrush>
+                </Ellipse.Fill>
+            </Ellipse>
+
+            <!-- Priority 1: Static Frosted Glass Spindle Cap (~6.5% of 214px vinyl = 14px) -->
+            <Grid x:Name="FrostedCapVisual" Width="15" Height="15" Visibility="Visible">
+                <Ellipse Width="15" Height="15" Margin="0,1,0,-1" Fill="#36000000" />
+                <Ellipse Width="14" Height="14" StrokeThickness="0.9">
+                    <Ellipse.Stroke>
+                        <LinearGradientBrush StartPoint="0.1,0.1" EndPoint="0.9,0.9">
+                            <GradientStop Color="#D8FFFFFF" Offset="0.0" />
+                            <GradientStop Color="#48CBD5E1" Offset="0.5" />
+                            <GradientStop Color="#88FFFFFF" Offset="1.0" />
+                        </LinearGradientBrush>
+                    </Ellipse.Stroke>
+                    <Ellipse.Fill>
+                        <RadialGradientBrush Center="0.36,0.32" GradientOrigin="0.36,0.32">
+                            <GradientStop Color="#96F8FAFC" Offset="0.0" />
+                            <GradientStop Color="#6AE2E8F0" Offset="0.65" />
+                            <GradientStop Color="#5294A3B8" Offset="1.0" />
+                        </RadialGradientBrush>
+                    </Ellipse.Fill>
+                </Ellipse>
+                <!-- Subtle music note mark etched onto frosted cap -->
+                <Path Data="M 4.5,1 L 4.5,6.8 A 1.3,1.1 0 1 1 3.7,5.7 L 3.7,1.8 L 7.6,1 L 7.6,5.8 A 1.3,1.1 0 1 1 6.8,4.7 L 6.8,0.6 Z"
+                      Stroke="#990F172A"
+                      StrokeThickness="0.85"
+                      StrokeStartLineCap="Round"
+                      StrokeEndLineCap="Round"
+                      Width="6.5" Height="6.5"
+                      Stretch="Uniform"
+                      Margin="0,-0.5,0,0"
+                      HorizontalAlignment="Center"
+                      VerticalAlignment="Center"
+                      Opacity="0.68" />
+                <!-- Tiny dark axis dot at exact center -->
+                <Ellipse Width="2.6" Height="2.6" Fill="#D00A0D14" Stroke="#45FFFFFF" StrokeThickness="0.4" />
+            </Grid>
+
+            <!-- Priority 2: Shrunk Subtle Semi-Transparent Hole (9px, half size, muted dark-grey) -->
+            <Grid x:Name="SubtleHoleVisual" Width="10" Height="10" Visibility="Collapsed">
+                <Ellipse Width="9" Height="9" StrokeThickness="0.7">
+                    <Ellipse.Stroke>
+                        <LinearGradientBrush StartPoint="0.15,0.15" EndPoint="0.85,0.85">
+                            <GradientStop Color="#66E2E8F0" Offset="0.0" />
+                            <GradientStop Color="#2264748B" Offset="0.55" />
+                            <GradientStop Color="#44CBD5E1" Offset="1.0" />
+                        </LinearGradientBrush>
+                    </Ellipse.Stroke>
+                    <Ellipse.Fill>
+                        <SolidColorBrush Color="#82161A24" />
+                    </Ellipse.Fill>
+                </Ellipse>
+            </Grid>
+        </Grid>
+    </Grid>
+</UserControl>
