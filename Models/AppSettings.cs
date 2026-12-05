@@ -12,12 +12,19 @@ public sealed class AppSettings
     public PlaybackMode PlaybackMode { get; set; } = PlaybackMode.ListLoop;
     public double? WindowLeft { get; set; }
     public double? WindowTop { get; set; }
+    public double? PlayerWindowLeft { get; set; }
+    public double? PlayerWindowTop { get; set; }
+    public double? LibraryWindowLeft { get; set; }
+    public double? LibraryWindowTop { get; set; }
+    public double? PanelWindowLeft { get; set; }
+    public double? PanelWindowTop { get; set; }
     public bool IsTopmost { get; set; }
     public double VinylSecondsPerRevolution { get; set; } = 8.0;
     public string? AudioDeviceId { get; set; }
     public bool UseExclusiveMode { get; set; }
     public bool IsEqualizerEnabled { get; set; } = true;
     public double[] EqualizerGains { get; set; } = new double[10];
+    public List<CustomEqualizerPresetData> CustomEqualizerPresets { get; set; } = [];
     public bool IsSoftLimiterEnabled { get; set; } = true;
     public bool IsPanelPinned { get; set; }
     public double PlayerScale { get; set; } = 1.0;

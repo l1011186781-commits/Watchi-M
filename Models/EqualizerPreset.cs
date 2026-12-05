@@ -9,15 +9,17 @@ public partial class EqualizerPreset : ObservableObject
 {
     public string Name { get; }
     public double[] Gains { get; }
+    public bool IsCustom { get; }
 
     [ObservableProperty]
     private bool _isActive;
 
-    public EqualizerPreset(string name, double[] gains, bool isActive = false)
+    public EqualizerPreset(string name, double[] gains, bool isActive = false, bool isCustom = false)
     {
         Name = name;
         Gains = gains;
         _isActive = isActive;
+        IsCustom = isCustom;
     }
 
     public static IReadOnlyList<EqualizerPreset> CreateDefaults() =>
@@ -28,4 +30,13 @@ public partial class EqualizerPreset : ObservableObject
         new("清澈", [1.0, 0.0, 0.0, 0.0, 1.0, 2.0, 3.0, 4.0, 4.5, 3.5]),
         new("影院", [5.0, 4.0, 2.0, 0.0, -1.5, 0.0, 2.0, 3.5, 4.0, 3.0])
     ];
+}
+
+/// <summary>
+/// Serializable user-defined 10-band equalizer preset.
+/// </summary>
+public sealed class CustomEqualizerPresetData
+{
+    public string Name { get; set; } = string.Empty;
+    public double[] Gains { get; set; } = new double[10];
 }

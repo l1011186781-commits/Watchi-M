@@ -74,9 +74,8 @@ public partial class App : Application
         _mainWindow = new MainWindow(_mainViewModel, _libraryViewModel, themeService);
         double initialW = 796 * _mainViewModel.PlayerScale;
         double initialH = 316 * _mainViewModel.PlayerScale;
-        (double left, double top) = SettingsService.EnsureWithinWorkArea(
-            settings.WindowLeft,
-            settings.WindowTop,
+        (double left, double top) = _mainViewModel.GetPreferredWindowPosition(
+            forLibrary: false,
             initialW,
             initialH);
         _mainWindow.Left = left;
@@ -201,10 +200,11 @@ public partial class App : Application
         if (_settingsService != null && _mainViewModel != null && _panelViewModel != null && _mainWindow != null)
         {
             AppSettings snapshot = _mainViewModel.ExportSettings(
-                _mainWindow.SavedLeft,
-                _mainWindow.SavedTop,
                 _panelViewModel.IsPinned,
-                _panelViewModel.ExportEqualizerGains());
+                _panelViewModel.ExportEqualizerGains(),
+                _panelViewModel.ExportCustomPresets(),
+                _panelViewModel.PanelWindowLeft,
+                _panelViewModel.PanelWindowTop);
             _ = _settingsService.SaveAsync(snapshot);
         }
     }
@@ -214,10 +214,11 @@ public partial class App : Application
         if (_settingsService != null && _mainViewModel != null && _panelViewModel != null && _mainWindow != null)
         {
             AppSettings snapshot = _mainViewModel.ExportSettings(
-                _mainWindow.SavedLeft,
-                _mainWindow.SavedTop,
                 _panelViewModel.IsPinned,
-                _panelViewModel.ExportEqualizerGains());
+                _panelViewModel.ExportEqualizerGains(),
+                _panelViewModel.ExportCustomPresets(),
+                _panelViewModel.PanelWindowLeft,
+                _panelViewModel.PanelWindowTop);
             _settingsService.Save(snapshot);
         }
         _musicLibraryService?.Save();

@@ -37,3 +37,11 @@ public sealed class AlbumGroup
     public required IReadOnlyList<LibrarySong> Songs { get; init; }
     public string MetaText => $"{ArtistName} · {SongCount} 首";
 }
+
+/// <summary>
+/// Row container for virtualized album grid rendering.
+/// </summary>
+public sealed class AlbumRowGroup
+{
+    public required IReadOnlyList<AlbumGroup> Items { get; init; }
+}
