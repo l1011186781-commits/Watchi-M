@@ -12,19 +12,96 @@ using UserControl = System.Windows.Controls.UserControl;
 namespace WatchiM.Views;
 
 /// <summary>
-/// Interaction logic for MusicLibraryView.xaml (segmented indicator slide, artist/album/playlist navigation).
+/// Interaction logic for MusicLibraryView.xaml (iOS tactile button, dual-layer depth settings sheet, segmented slide).
 /// </summary>
 public partial class MusicLibraryView : UserControl
 {
+    // --- Tunable iOS Physics & Easing Parameters (GPU RenderTransform / Opacity only) ---
+    private const int BtnPressDurationMs = 100;
+    private const double BtnPressScale = 0.92;
+    private const double BtnPressOpacity = 0.85;
+    private const int BtnReleaseDurationMs = 200;
+    private const double BtnReleaseBackAmplitude = 0.45;
+
+    private const int SettingsOpenDurationMs = 320;
+    private const int SettingsCloseDurationMs = 220;
+    private const double BgRecedeScale = 0.97;
+    private const double BgMaskMaxOpacity = 0.18;
+    private const double SheetOpenStartScale = 0.92;
+    private const double SheetOpenStartOffsetY = 24.0;
+    private const double SheetCloseEndScale = 0.94;
+    private const double SheetCloseEndOffsetY = 16.0;
+
+    private const int CardStaggerStepMs = 25;
+    private const int CardEntranceDurationMs = 260;
+    private const double CardEntranceOffsetY = 16.0;
+
+    private static readonly KeySpline IosDecelSpline = CreateFrozenSpline(0.22, 1.0, 0.36, 1.0);
+
     public event EventHandler? DragWindowRequested;
     public event EventHandler? MinimizeRequested;
     public event EventHandler? MaximizeRequested;
     public event EventHandler? CloseRequested;
 
+    private Window? _hostWindow;
+    private bool _isSettingsButtonPressed;
+    private int _settingsAnimVersion;
+    private LibrarySegment _lastSegment = LibrarySegment.All;
+    private AlbumGroup? _lastSelectedAlbum;
+
     public MusicLibraryView()
     {
         InitializeComponent();
         DataContextChanged += OnDataContextChanged;
+        Loaded += OnLoaded;
+        Unloaded += OnUnloaded;
+    }
+
+    private static KeySpline CreateFrozenSpline(double x1, double y1, double x2, double y2)
+    {
+        var spline = new KeySpline(x1, y1, x2, y2);
+        spline.Freeze();
+        return spline;
+    }
+
+    private void OnLoaded(object sender, RoutedEventArgs e)
+    {
+        Window? host = Window.GetWindow(this);
+        if (!ReferenceEquals(host, _hostWindow))
+        {
+            DetachHostKeyHook();
+            _hostWindow = host;
+            if (_hostWindow != null)
+            {
+                _hostWindow.PreviewKeyDown += OnHostWindowPreviewKeyDown;
+            }
+        }
+    }
+
+    private void OnUnloaded(object sender, RoutedEventArgs e)
+    {
+        DetachHostKeyHook();
+    }
+
+    private void DetachHostKeyHook()
+    {
+        if (_hostWindow != null)
+        {
+            _hostWindow.PreviewKeyDown -= OnHostWindowPreviewKeyDown;
+            _hostWindow = null;
+        }
+    }
+
+    private void OnHostWindowPreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Escape &&
+            IsVisible &&
+            DataContext is LibraryViewModel vm &&
+            vm.IsSettingsSelected)
+        {
+            vm.IsSettingsSelected = false;
+            e.Handled = true;
+        }
     }
 
     private void OnDataContextChanged(object sender, DependencyPropertyChangedEventArgs e)
@@ -36,16 +113,284 @@ public partial class MusicLibraryView : UserControl
         if (e.NewValue is LibraryViewModel newVm)
         {
             newVm.PropertyChanged += OnViewModelPropertyChanged;
+            _lastSegment = newVm.ActiveSegment;
+            _lastSelectedAlbum = newVm.SelectedAlbum;
             AnimateSegmentIndicator(newVm.ActiveSegment, animate: false);
+            AnimateSettingsPanel(newVm.IsSettingsSelected, animate: false);
         }
     }
 
     private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName == nameof(LibraryViewModel.ActiveSegment) && DataContext is LibraryViewModel vm)
+        if (DataContext is not LibraryViewModel vm)
+            return;
+
+        if (e.PropertyName == nameof(LibraryViewModel.ActiveSegment))
         {
+            int delta = (int)vm.ActiveSegment - (int)_lastSegment;
+            _lastSegment = vm.ActiveSegment;
             AnimateSegmentIndicator(vm.ActiveSegment, animate: true);
+            if (delta != 0)
+            {
+                AnimateLibraryContentTransition(delta > 0 ? 1 : -1);
+            }
         }
+        else if (e.PropertyName == nameof(LibraryViewModel.SelectedAlbum))
+        {
+            bool opening = vm.SelectedAlbum != null && _lastSelectedAlbum == null;
+            bool closing = vm.SelectedAlbum == null && _lastSelectedAlbum != null;
+            _lastSelectedAlbum = vm.SelectedAlbum;
+            if (vm.ActiveSegment == LibrarySegment.Albums && (opening || closing))
+            {
+                AnimateLibraryContentTransition(opening ? 1 : -1);
+            }
+        }
+        else if (e.PropertyName == nameof(LibraryViewModel.SelectedArtist) && vm.ActiveSegment == LibrarySegment.Artists)
+        {
+            AnimateArtistSongsEntrance();
+        }
+        else if (e.PropertyName == nameof(LibraryViewModel.IsSettingsSelected))
+        {
+            AnimateSettingsPanel(vm.IsSettingsSelected, animate: true);
+        }
+        else if (e.PropertyName == nameof(LibraryViewModel.ActiveSettingsTab) && vm.IsSettingsSelected)
+        {
+            AnimateActiveTabCardsStagger(vm.ActiveSettingsTab);
+        }
+    }
+
+    private void OnSettingsButtonPreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        _isSettingsButtonPressed = true;
+        var ease = new CubicEase { EasingMode = EasingMode.EaseOut };
+        var scaleDur = TimeSpan.FromMilliseconds(BtnPressDurationMs);
+
+        SettingsBtnScale.BeginAnimation(
+            ScaleTransform.ScaleXProperty,
+            new DoubleAnimation(BtnPressScale, scaleDur) { EasingFunction = ease },
+            HandoffBehavior.SnapshotAndReplace);
+        SettingsBtnScale.BeginAnimation(
+            ScaleTransform.ScaleYProperty,
+            new DoubleAnimation(BtnPressScale, scaleDur) { EasingFunction = ease },
+            HandoffBehavior.SnapshotAndReplace);
+        SettingsToggleButton.BeginAnimation(
+            OpacityProperty,
+            new DoubleAnimation(BtnPressOpacity, scaleDur) { EasingFunction = ease },
+            HandoffBehavior.SnapshotAndReplace);
+    }
+
+    private void OnSettingsButtonPreviewMouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+    {
+        ReleaseSettingsButtonTactile();
+    }
+
+    private void OnSettingsButtonMouseLeave(object sender, System.Windows.Input.MouseEventArgs e)
+    {
+        ReleaseSettingsButtonTactile();
+    }
+
+    private void ReleaseSettingsButtonTactile()
+    {
+        if (!_isSettingsButtonPressed)
+            return;
+
+        _isSettingsButtonPressed = false;
+        var bounceEase = new BackEase { EasingMode = EasingMode.EaseOut, Amplitude = BtnReleaseBackAmplitude };
+        var fadeEase = new CubicEase { EasingMode = EasingMode.EaseOut };
+        var releaseDur = TimeSpan.FromMilliseconds(BtnReleaseDurationMs);
+
+        SettingsBtnScale.BeginAnimation(
+            ScaleTransform.ScaleXProperty,
+            new DoubleAnimation(1.0, releaseDur) { EasingFunction = bounceEase },
+            HandoffBehavior.SnapshotAndReplace);
+        SettingsBtnScale.BeginAnimation(
+            ScaleTransform.ScaleYProperty,
+            new DoubleAnimation(1.0, releaseDur) { EasingFunction = bounceEase },
+            HandoffBehavior.SnapshotAndReplace);
+        SettingsToggleButton.BeginAnimation(
+            OpacityProperty,
+            new DoubleAnimation(1.0, TimeSpan.FromMilliseconds(160)) { EasingFunction = fadeEase },
+            HandoffBehavior.SnapshotAndReplace);
+    }
+
+    private void OnSettingsBackdropMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if (DataContext is LibraryViewModel vm && vm.IsSettingsSelected)
+        {
+            vm.IsSettingsSelected = false;
+            e.Handled = true;
+        }
+    }
+
+    private void AnimateSettingsPanel(bool open, bool animate)
+    {
+        int version = ++_settingsAnimVersion;
+
+        if (!animate)
+        {
+            LibraryMainScale.BeginAnimation(ScaleTransform.ScaleXProperty, null);
+            LibraryMainScale.BeginAnimation(ScaleTransform.ScaleYProperty, null);
+            SettingsBackdropMask.BeginAnimation(OpacityProperty, null);
+            SettingsPanelScale.BeginAnimation(ScaleTransform.ScaleXProperty, null);
+            SettingsPanelScale.BeginAnimation(ScaleTransform.ScaleYProperty, null);
+            SettingsPanelTranslate.BeginAnimation(TranslateTransform.YProperty, null);
+            SettingsOverlayPanel.BeginAnimation(OpacityProperty, null);
+
+            LibraryMainScale.ScaleX = open ? BgRecedeScale : 1.0;
+            LibraryMainScale.ScaleY = open ? BgRecedeScale : 1.0;
+            LibraryMainLayer.IsHitTestVisible = !open;
+
+            SettingsBackdropMask.Opacity = open ? BgMaskMaxOpacity : 0.0;
+            SettingsBackdropMask.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
+            SettingsBackdropMask.IsHitTestVisible = open;
+
+            SettingsPanelScale.ScaleX = open ? 1.0 : SheetCloseEndScale;
+            SettingsPanelScale.ScaleY = open ? 1.0 : SheetCloseEndScale;
+            SettingsPanelTranslate.Y = open ? 0.0 : SheetCloseEndOffsetY;
+            SettingsOverlayPanel.Opacity = open ? 1.0 : 0.0;
+            SettingsOverlayPanel.Visibility = open ? Visibility.Visible : Visibility.Collapsed;
+            SettingsOverlayPanel.IsHitTestVisible = open;
+            return;
+        }
+
+        if (open)
+        {
+            bool wasCollapsed = SettingsOverlayPanel.Visibility != Visibility.Visible;
+            if (wasCollapsed)
+            {
+                SettingsBackdropMask.Opacity = 0.0;
+                SettingsOverlayPanel.Opacity = 0.0;
+                SettingsPanelScale.ScaleX = SheetOpenStartScale;
+                SettingsPanelScale.ScaleY = SheetOpenStartScale;
+                SettingsPanelTranslate.Y = SheetOpenStartOffsetY;
+            }
+
+            SettingsBackdropMask.Visibility = Visibility.Visible;
+            SettingsBackdropMask.IsHitTestVisible = true;
+            SettingsOverlayPanel.Visibility = Visibility.Visible;
+            SettingsOverlayPanel.IsHitTestVisible = true;
+            LibraryMainLayer.IsHitTestVisible = false;
+
+            TimeSpan openDuration = TimeSpan.FromMilliseconds(SettingsOpenDurationMs);
+            var fadeEase = new CubicEase { EasingMode = EasingMode.EaseOut };
+
+            BeginSplineAnimation(LibraryMainScale, ScaleTransform.ScaleXProperty, BgRecedeScale, openDuration);
+            BeginSplineAnimation(LibraryMainScale, ScaleTransform.ScaleYProperty, BgRecedeScale, openDuration);
+
+            SettingsBackdropMask.BeginAnimation(
+                OpacityProperty,
+                new DoubleAnimation(BgMaskMaxOpacity, openDuration) { EasingFunction = fadeEase },
+                HandoffBehavior.SnapshotAndReplace);
+
+            BeginSplineAnimation(SettingsPanelScale, ScaleTransform.ScaleXProperty, 1.0, openDuration);
+            BeginSplineAnimation(SettingsPanelScale, ScaleTransform.ScaleYProperty, 1.0, openDuration);
+            BeginSplineAnimation(SettingsPanelTranslate, TranslateTransform.YProperty, 0.0, openDuration);
+
+            SettingsOverlayPanel.BeginAnimation(
+                OpacityProperty,
+                new DoubleAnimation(1.0, TimeSpan.FromMilliseconds(240)) { EasingFunction = fadeEase },
+                HandoffBehavior.SnapshotAndReplace);
+
+            if (DataContext is LibraryViewModel vm)
+            {
+                AnimateActiveTabCardsStagger(vm.ActiveSettingsTab);
+            }
+        }
+        else
+        {
+            SettingsOverlayPanel.IsHitTestVisible = false;
+            SettingsBackdropMask.IsHitTestVisible = false;
+            LibraryMainLayer.IsHitTestVisible = true;
+
+            TimeSpan closeDuration = TimeSpan.FromMilliseconds(SettingsCloseDurationMs);
+            var closeInEase = new CubicEase { EasingMode = EasingMode.EaseIn };
+            var restoreEase = new CubicEase { EasingMode = EasingMode.EaseOut };
+
+            LibraryMainScale.BeginAnimation(
+                ScaleTransform.ScaleXProperty,
+                new DoubleAnimation(1.0, closeDuration) { EasingFunction = restoreEase },
+                HandoffBehavior.SnapshotAndReplace);
+            LibraryMainScale.BeginAnimation(
+                ScaleTransform.ScaleYProperty,
+                new DoubleAnimation(1.0, closeDuration) { EasingFunction = restoreEase },
+                HandoffBehavior.SnapshotAndReplace);
+
+            SettingsBackdropMask.BeginAnimation(
+                OpacityProperty,
+                new DoubleAnimation(0.0, closeDuration) { EasingFunction = closeInEase },
+                HandoffBehavior.SnapshotAndReplace);
+
+            SettingsPanelScale.BeginAnimation(
+                ScaleTransform.ScaleXProperty,
+                new DoubleAnimation(SheetCloseEndScale, closeDuration) { EasingFunction = closeInEase },
+                HandoffBehavior.SnapshotAndReplace);
+            SettingsPanelScale.BeginAnimation(
+                ScaleTransform.ScaleYProperty,
+                new DoubleAnimation(SheetCloseEndScale, closeDuration) { EasingFunction = closeInEase },
+                HandoffBehavior.SnapshotAndReplace);
+            SettingsPanelTranslate.BeginAnimation(
+                TranslateTransform.YProperty,
+                new DoubleAnimation(SheetCloseEndOffsetY, closeDuration) { EasingFunction = closeInEase },
+                HandoffBehavior.SnapshotAndReplace);
+
+            var panelFadeOut = new DoubleAnimation(0.0, closeDuration) { EasingFunction = closeInEase };
+            panelFadeOut.Completed += (_, _) =>
+            {
+                if (version == _settingsAnimVersion)
+                {
+                    SettingsOverlayPanel.Visibility = Visibility.Collapsed;
+                    SettingsBackdropMask.Visibility = Visibility.Collapsed;
+                }
+            };
+            SettingsOverlayPanel.BeginAnimation(OpacityProperty, panelFadeOut, HandoffBehavior.SnapshotAndReplace);
+        }
+    }
+
+    private void AnimateActiveTabCardsStagger(int tabIndex)
+    {
+        Border[] cards = tabIndex == 1
+            ? [PlayerSettingsCard1, PlayerSettingsCard2]
+            : [LibSettingsCard1, LibSettingsCard2, LibSettingsCard3];
+
+        TimeSpan cardDuration = TimeSpan.FromMilliseconds(CardEntranceDurationMs);
+        var fadeEase = new CubicEase { EasingMode = EasingMode.EaseOut };
+
+        for (int i = 0; i < cards.Length; i++)
+        {
+            Border card = cards[i];
+            if (card.RenderTransform is not TranslateTransform translate)
+                continue;
+
+            TimeSpan beginDelay = TimeSpan.FromMilliseconds(35 + i * CardStaggerStepMs);
+
+            card.BeginAnimation(OpacityProperty, null);
+            card.Opacity = 0.0;
+            translate.BeginAnimation(TranslateTransform.YProperty, null);
+            translate.Y = CardEntranceOffsetY;
+
+            var slideUp = new DoubleAnimationUsingKeyFrames();
+            slideUp.BeginTime = beginDelay;
+            slideUp.KeyFrames.Add(new SplineDoubleKeyFrame(0.0, KeyTime.FromTimeSpan(cardDuration), IosDecelSpline));
+            translate.BeginAnimation(TranslateTransform.YProperty, slideUp, HandoffBehavior.SnapshotAndReplace);
+
+            var fadeIn = new DoubleAnimation(1.0, TimeSpan.FromMilliseconds(200))
+            {
+                BeginTime = beginDelay,
+                EasingFunction = fadeEase
+            };
+            card.BeginAnimation(OpacityProperty, fadeIn, HandoffBehavior.SnapshotAndReplace);
+        }
+    }
+
+    private static void BeginSplineAnimation(
+        Animatable target,
+        DependencyProperty property,
+        double targetValue,
+        TimeSpan duration)
+    {
+        var anim = new DoubleAnimationUsingKeyFrames();
+        anim.KeyFrames.Add(new SplineDoubleKeyFrame(targetValue, KeyTime.FromTimeSpan(duration), IosDecelSpline));
+        target.BeginAnimation(property, anim, HandoffBehavior.SnapshotAndReplace);
     }
 
     private void AnimateSegmentIndicator(LibrarySegment segment, bool animate)
@@ -54,15 +399,60 @@ public partial class MusicLibraryView : UserControl
         if (!animate)
         {
             SegmentSlideTransform.BeginAnimation(TranslateTransform.XProperty, null);
+            SegmentSlideScale.BeginAnimation(ScaleTransform.ScaleXProperty, null);
             SegmentSlideTransform.X = targetX;
+            SegmentSlideScale.ScaleX = 1.0;
             return;
         }
 
-        var anim = new DoubleAnimation(targetX, TimeSpan.FromMilliseconds(240))
+        TimeSpan slideDur = TimeSpan.FromMilliseconds(280);
+        BeginSplineAnimation(SegmentSlideTransform, TranslateTransform.XProperty, targetX, slideDur);
+
+        var stretch = new DoubleAnimationUsingKeyFrames();
+        stretch.KeyFrames.Add(new EasingDoubleKeyFrame(1.12, KeyTime.FromTimeSpan(TimeSpan.FromMilliseconds(95)))
         {
             EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
-        };
-        SegmentSlideTransform.BeginAnimation(TranslateTransform.XProperty, anim);
+        });
+        stretch.KeyFrames.Add(new EasingDoubleKeyFrame(1.0, KeyTime.FromTimeSpan(slideDur))
+        {
+            EasingFunction = new BackEase { EasingMode = EasingMode.EaseOut, Amplitude = 0.25 }
+        });
+        SegmentSlideScale.BeginAnimation(ScaleTransform.ScaleXProperty, stretch, HandoffBehavior.SnapshotAndReplace);
+    }
+
+    private void AnimateLibraryContentTransition(int direction)
+    {
+        double startX = direction >= 0 ? 26.0 : -26.0;
+        TimeSpan dur = TimeSpan.FromMilliseconds(260);
+        var fadeEase = new CubicEase { EasingMode = EasingMode.EaseOut };
+
+        LibraryContentTranslate.BeginAnimation(TranslateTransform.XProperty, null);
+        LibraryContentTranslate.X = startX;
+        BeginSplineAnimation(LibraryContentTranslate, TranslateTransform.XProperty, 0.0, dur);
+
+        LibraryContentViewport.BeginAnimation(OpacityProperty, null);
+        LibraryContentViewport.Opacity = 0.25;
+        LibraryContentViewport.BeginAnimation(
+            OpacityProperty,
+            new DoubleAnimation(1.0, TimeSpan.FromMilliseconds(210)) { EasingFunction = fadeEase },
+            HandoffBehavior.SnapshotAndReplace);
+    }
+
+    private void AnimateArtistSongsEntrance()
+    {
+        TimeSpan dur = TimeSpan.FromMilliseconds(200);
+        var fadeEase = new CubicEase { EasingMode = EasingMode.EaseOut };
+
+        ArtistSongsTranslate.BeginAnimation(TranslateTransform.XProperty, null);
+        ArtistSongsTranslate.X = 14.0;
+        BeginSplineAnimation(ArtistSongsTranslate, TranslateTransform.XProperty, 0.0, dur);
+
+        ArtistSongsCard.BeginAnimation(OpacityProperty, null);
+        ArtistSongsCard.Opacity = 0.45;
+        ArtistSongsCard.BeginAnimation(
+            OpacityProperty,
+            new DoubleAnimation(1.0, dur) { EasingFunction = fadeEase },
+            HandoffBehavior.SnapshotAndReplace);
     }
 
     private void OnTopBarMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
@@ -124,6 +514,23 @@ public partial class MusicLibraryView : UserControl
         else if (e.Key == Key.Escape)
         {
             vm.CancelCreatePlaylistCommand.Execute(null);
+            e.Handled = true;
+        }
+    }
+
+    private void OnPresetNameKeyDown(object sender, KeyEventArgs e)
+    {
+        if (DataContext is not LibraryViewModel vm)
+            return;
+
+        if (e.Key == Key.Enter)
+        {
+            vm.SettingsPanel.ConfirmSaveCustomPresetCommand.Execute(null);
+            e.Handled = true;
+        }
+        else if (e.Key == Key.Escape)
+        {
+            vm.SettingsPanel.CancelSaveCustomPresetCommand.Execute(null);
             e.Handled = true;
         }
     }

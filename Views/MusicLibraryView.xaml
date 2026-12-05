@@ -31,7 +31,7 @@
                     </Grid.RowDefinitions>
 
                     <!-- ROW 0: Top Header + Floating Glass Capsule Search + Theme Switch + Settings + Actions + Caption -->
-                    <Grid Grid.Row="0" MouseLeftButtonDown="OnTopBarMouseLeftButtonDown" Background="#01000000">
+                    <Grid Grid.Row="0" Panel.ZIndex="30" MouseLeftButtonDown="OnTopBarMouseLeftButtonDown" Background="#01000000">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="Auto" />
                             <ColumnDefinition Width="Auto" />
@@ -167,13 +167,21 @@
                                 </StackPanel>
                             </Button>
 
-                            <!-- Audio & Settings Toggle Pill -->
-                            <Button Margin="6,0,0,0"
+                            <!-- Audio & Settings Toggle Pill (Tactile Press Feedback) -->
+                            <Button x:Name="SettingsToggleButton"
+                                    Margin="6,0,0,0"
                                     Height="{DynamicResource LibControlHeight}"
                                     Padding="11,0"
                                     Cursor="Hand"
+                                    RenderTransformOrigin="0.5,0.5"
+                                    PreviewMouseLeftButtonDown="OnSettingsButtonPreviewMouseLeftButtonDown"
+                                    PreviewMouseLeftButtonUp="OnSettingsButtonPreviewMouseLeftButtonUp"
+                                    MouseLeave="OnSettingsButtonMouseLeave"
                                     Command="{Binding ToggleSettingsCommand}"
                                     ToolTip="音效与设置">
+                                <Button.RenderTransform>
+                                    <ScaleTransform x:Name="SettingsBtnScale" ScaleX="1" ScaleY="1" />
+                                </Button.RenderTransform>
                                 <Button.Template>
                                     <ControlTemplate TargetType="Button">
                                         <Border x:Name="Bg"
@@ -247,8 +255,22 @@
                         </StackPanel>
                     </Grid>
 
+                    <!-- Background Main Library Layer (scales smoothly 1.0 -> 0.97 when Settings opens) -->
+                    <Grid x:Name="LibraryMainLayer"
+                          Grid.Row="2"
+                          Grid.RowSpan="3"
+                          RenderTransformOrigin="0.5,0.5">
+                        <Grid.RenderTransform>
+                            <ScaleTransform x:Name="LibraryMainScale" ScaleX="1" ScaleY="1" />
+                        </Grid.RenderTransform>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="12" />
+                            <RowDefinition Height="*" />
+                        </Grid.RowDefinitions>
+
                     <!-- ROW 2: iOS Capsule Segmented Control (全部 / 歌单 / 歌手 / 专辑) + Sort Controls -->
-                    <Grid Grid.Row="2">
+                    <Grid Grid.Row="0">
                         <!-- iOS Sliding Pill Segmented Control -->
                         <Border Width="296"
                                 Height="36"
@@ -265,11 +287,15 @@
                                         Height="28"
                                         HorizontalAlignment="Left"
                                         CornerRadius="14"
+                                        RenderTransformOrigin="0.5,0.5"
                                         Background="{DynamicResource GlassPillActiveBrush}"
                                         BorderBrush="{DynamicResource GlassEdgeStartBrush}"
                                         BorderThickness="1">
                                     <Border.RenderTransform>
-                                        <TranslateTransform x:Name="SegmentSlideTransform" X="0" />
+                                        <TransformGroup>
+                                            <ScaleTransform x:Name="SegmentSlideScale" ScaleX="1" ScaleY="1" />
+                                            <TranslateTransform x:Name="SegmentSlideTransform" X="0" />
+                                        </TransformGroup>
                                     </Border.RenderTransform>
                                 </Border>
 
@@ -424,8 +450,13 @@
                         </StackPanel>
                     </Grid>
 
-                    <!-- ROW 4: Main Content Surface -->
-                    <Grid Grid.Row="4">
+                    <!-- ROW 4: Main Content Surface (inside LibraryMainLayer Grid.Row="2") -->
+                    <Grid x:Name="LibraryContentViewport"
+                          Grid.Row="2"
+                          RenderTransformOrigin="0.5,0.5">
+                        <Grid.RenderTransform>
+                            <TranslateTransform x:Name="LibraryContentTranslate" X="0" />
+                        </Grid.RenderTransform>
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto" />
                             <RowDefinition Height="*" />
@@ -766,12 +797,16 @@
                                 </ListBox>
                             </Border>
 
-                            <Border Grid.Column="2"
+                            <Border x:Name="ArtistSongsCard"
+                                    Grid.Column="2"
                                     CornerRadius="20"
                                     Background="{DynamicResource GlassCardBrush}"
                                     BorderBrush="{DynamicResource GlassBorderBrush}"
                                     BorderThickness="1"
                                     Padding="12,10">
+                                <Border.RenderTransform>
+                                    <TranslateTransform x:Name="ArtistSongsTranslate" X="0" />
+                                </Border.RenderTransform>
                                 <ListBox ItemsSource="{Binding DisplayedSongs}"
                                          Background="Transparent"
                                          BorderThickness="0"
@@ -845,7 +880,7 @@
                             </Border>
                         </Grid>
 
-                        <!-- CONTENT C: iOS Liquid Glass Album Cards Grid (专辑分段, responsive WrapPanel) -->
+                        <!-- CONTENT C: iOS Liquid Glass Album Cards Grid (专辑分段, virtualized rows) -->
                         <Border Grid.Row="1"
                                 CornerRadius="20"
                                 Background="{DynamicResource GlassCardBrush}"
@@ -853,124 +888,196 @@
                                 BorderThickness="1"
                                 Padding="12"
                                 Visibility="{Binding IsAlbumsGridVisible, Converter={StaticResource BoolToVis}}">
-                            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-                                <ItemsControl ItemsSource="{Binding AlbumGroups}">
-                                    <ItemsControl.ItemsPanel>
-                                        <ItemsPanelTemplate>
-                                            <WrapPanel Orientation="Horizontal" />
-                                        </ItemsPanelTemplate>
-                                    </ItemsControl.ItemsPanel>
-                                    <ItemsControl.ItemTemplate>
-                                        <DataTemplate>
-                                            <Button Margin="6"
-                                                    Cursor="Hand"
-                                                    Command="{Binding DataContext.OpenAlbumCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
-                                                    CommandParameter="{Binding}">
-                                                <Button.Template>
-                                                    <ControlTemplate TargetType="Button">
-                                                        <Border x:Name="Card"
-                                                                Width="{DynamicResource LibAlbumCardWidth}"
-                                                                CornerRadius="20"
-                                                                Background="{DynamicResource GlassPillBrush}"
-                                                                BorderBrush="{DynamicResource GlassBorderBrush}"
-                                                                BorderThickness="1.1"
-                                                                Padding="10">
-                                                            <Border.RenderTransform>
-                                                                <TranslateTransform x:Name="CardFloat" Y="0" />
-                                                            </Border.RenderTransform>
-                                                            <StackPanel>
-                                                                <!-- Cover Image on Top -->
-                                                                <Border Width="{DynamicResource LibAlbumCoverSize}" Height="{DynamicResource LibAlbumCoverSize}"
-                                                                        CornerRadius="14"
-                                                                        Background="{DynamicResource GlassCardBrush}"
+                            <ListBox ItemsSource="{Binding AlbumRows}"
+                                     Background="Transparent"
+                                     BorderThickness="0"
+                                     ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                     ScrollViewer.VerticalScrollBarVisibility="Auto"
+                                     ScrollViewer.CanContentScroll="True"
+                                     VirtualizingPanel.IsVirtualizing="True"
+                                     VirtualizingPanel.VirtualizationMode="Recycling"
+                                     VirtualizingPanel.ScrollUnit="Pixel">
+                                <ListBox.ItemContainerStyle>
+                                    <Style TargetType="ListBoxItem">
+                                        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                                        <Setter Property="Padding" Value="0" />
+                                        <Setter Property="Margin" Value="0" />
+                                        <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+                                        <Setter Property="Template">
+                                            <Setter.Value>
+                                                <ControlTemplate TargetType="ListBoxItem">
+                                                    <ContentPresenter />
+                                                </ControlTemplate>
+                                            </Setter.Value>
+                                        </Setter>
+                                    </Style>
+                                </ListBox.ItemContainerStyle>
+                                <ListBox.ItemTemplate>
+                                    <DataTemplate>
+                                        <ItemsControl ItemsSource="{Binding Items}">
+                                            <ItemsControl.ItemsPanel>
+                                                <ItemsPanelTemplate>
+                                                    <StackPanel Orientation="Horizontal" />
+                                                </ItemsPanelTemplate>
+                                            </ItemsControl.ItemsPanel>
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <Button Margin="6"
+                                                            Cursor="Hand"
+                                                            Command="{Binding DataContext.OpenAlbumCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                            CommandParameter="{Binding}">
+                                                        <Button.Template>
+                                                            <ControlTemplate TargetType="Button">
+                                                                <Border x:Name="Card"
+                                                                        Width="{DynamicResource LibAlbumCardWidth}"
+                                                                        CornerRadius="20"
+                                                                        Background="{DynamicResource GlassPillBrush}"
                                                                         BorderBrush="{DynamicResource GlassBorderBrush}"
-                                                                        BorderThickness="1"
-                                                                        ClipToBounds="True">
-                                                                    <Grid>
-                                                                        <Path Data="M 7,2 L 7,12 A 2.5,2.2 0 1 1 5.5,10 L 5.5,3.5 L 13,2 L 13,10.5 A 2.5,2.2 0 1 1 11.5,8.5 L 11.5,1.2 Z"
-                                                                              Stroke="{DynamicResource TextSecondaryBrush}"
-                                                                              StrokeThickness="1.4" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
-                                                                              Width="26" Height="26" Stretch="Uniform"
-                                                                              HorizontalAlignment="Center" VerticalAlignment="Center" />
-                                                                        <Image Source="{Binding CoverThumbnail}" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality" />
-                                                                    </Grid>
+                                                                        BorderThickness="1.1"
+                                                                        Padding="10">
+                                                                    <Border.RenderTransform>
+                                                                        <TranslateTransform x:Name="CardFloat" Y="0" />
+                                                                    </Border.RenderTransform>
+                                                                    <StackPanel>
+                                                                        <!-- Cover Image on Top -->
+                                                                        <Border Width="{DynamicResource LibAlbumCoverSize}" Height="{DynamicResource LibAlbumCoverSize}"
+                                                                                CornerRadius="14"
+                                                                                Background="{DynamicResource GlassCardBrush}"
+                                                                                BorderBrush="{DynamicResource GlassBorderBrush}"
+                                                                                BorderThickness="1"
+                                                                                ClipToBounds="True">
+                                                                            <Grid>
+                                                                                <Path Data="M 7,2 L 7,12 A 2.5,2.2 0 1 1 5.5,10 L 5.5,3.5 L 13,2 L 13,10.5 A 2.5,2.2 0 1 1 11.5,8.5 L 11.5,1.2 Z"
+                                                                                      Stroke="{DynamicResource TextSecondaryBrush}"
+                                                                                      StrokeThickness="1.4" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                                                                                      Width="26" Height="26" Stretch="Uniform"
+                                                                                      HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                                                <Image Source="{Binding CoverThumbnail}" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality" />
+                                                                            </Grid>
+                                                                        </Border>
+                                                                        <!-- Title & Artist Below -->
+                                                                        <TextBlock Text="{Binding AlbumName}"
+                                                                                   FontSize="{DynamicResource LibBodyFontSize}"
+                                                                                   FontWeight="SemiBold"
+                                                                                   Foreground="{DynamicResource TextPrimaryBrush}"
+                                                                                   TextTrimming="CharacterEllipsis"
+                                                                                   Margin="2,8,2,2" />
+                                                                        <TextBlock Text="{Binding MetaText}"
+                                                                                   FontSize="{DynamicResource LibMetaFontSize}"
+                                                                                   Foreground="{DynamicResource TextSecondaryBrush}"
+                                                                                   TextTrimming="CharacterEllipsis"
+                                                                                   Margin="2,0" />
+                                                                    </StackPanel>
                                                                 </Border>
-                                                                <!-- Title & Artist Below -->
-                                                                <TextBlock Text="{Binding AlbumName}"
-                                                                           FontSize="{DynamicResource LibBodyFontSize}"
-                                                                           FontWeight="SemiBold"
-                                                                           Foreground="{DynamicResource TextPrimaryBrush}"
-                                                                           TextTrimming="CharacterEllipsis"
-                                                                           Margin="2,8,2,2" />
-                                                                <TextBlock Text="{Binding MetaText}"
-                                                                           FontSize="{DynamicResource LibMetaFontSize}"
-                                                                           Foreground="{DynamicResource TextSecondaryBrush}"
-                                                                           TextTrimming="CharacterEllipsis"
-                                                                           Margin="2,0" />
-                                                            </StackPanel>
-                                                        </Border>
-                                                        <ControlTemplate.Triggers>
-                                                            <Trigger Property="IsMouseOver" Value="True">
-                                                                <Setter TargetName="Card" Property="Background" Value="{DynamicResource GlassCardHoverBrush}" />
-                                                                <Setter TargetName="Card" Property="BorderBrush" Value="{DynamicResource GlassEdgeStartBrush}" />
-                                                                <Trigger.EnterActions>
-                                                                    <BeginStoryboard>
-                                                                        <Storyboard>
-                                                                            <DoubleAnimation Storyboard.TargetName="CardFloat" Storyboard.TargetProperty="Y" To="-4" Duration="0:0:0.18" />
-                                                                        </Storyboard>
-                                                                    </BeginStoryboard>
-                                                                </Trigger.EnterActions>
-                                                                <Trigger.ExitActions>
-                                                                    <BeginStoryboard>
-                                                                        <Storyboard>
-                                                                            <DoubleAnimation Storyboard.TargetName="CardFloat" Storyboard.TargetProperty="Y" To="0" Duration="0:0:0.18" />
-                                                                        </Storyboard>
-                                                                    </BeginStoryboard>
-                                                                </Trigger.ExitActions>
-                                                            </Trigger>
-                                                        </ControlTemplate.Triggers>
-                                                    </ControlTemplate>
-                                                </Button.Template>
-                                            </Button>
-                                        </DataTemplate>
-                                    </ItemsControl.ItemTemplate>
-                                </ItemsControl>
-                            </ScrollViewer>
+                                                                <ControlTemplate.Triggers>
+                                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                                        <Setter TargetName="Card" Property="Background" Value="{DynamicResource GlassCardHoverBrush}" />
+                                                                        <Setter TargetName="Card" Property="BorderBrush" Value="{DynamicResource GlassEdgeStartBrush}" />
+                                                                        <Trigger.EnterActions>
+                                                                            <BeginStoryboard>
+                                                                                <Storyboard>
+                                                                                    <DoubleAnimation Storyboard.TargetName="CardFloat" Storyboard.TargetProperty="Y" To="-4" Duration="0:0:0.18" />
+                                                                                </Storyboard>
+                                                                            </BeginStoryboard>
+                                                                        </Trigger.EnterActions>
+                                                                        <Trigger.ExitActions>
+                                                                            <BeginStoryboard>
+                                                                                <Storyboard>
+                                                                                    <DoubleAnimation Storyboard.TargetName="CardFloat" Storyboard.TargetProperty="Y" To="0" Duration="0:0:0.18" />
+                                                                                </Storyboard>
+                                                                            </BeginStoryboard>
+                                                                        </Trigger.ExitActions>
+                                                                    </Trigger>
+                                                                </ControlTemplate.Triggers>
+                                                            </ControlTemplate>
+                                                        </Button.Template>
+                                                    </Button>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </DataTemplate>
+                                </ListBox.ItemTemplate>
+                            </ListBox>
                         </Border>
+                    </Grid>
+                    </Grid>
 
-                        <!-- CONTENT D: Dual Settings (音乐库设置 + 播放器设置) -->
-                        <Grid Grid.Row="1"
-                              Visibility="{Binding IsSettingsSelected, Converter={StaticResource BoolToVis}}">
+                    <!-- iOS Dimmed Backdrop Scrim (click outside Settings sheet to close) -->
+                    <Border x:Name="SettingsBackdropMask"
+                            Grid.Row="2"
+                            Grid.RowSpan="3"
+                            Panel.ZIndex="15"
+                            CornerRadius="18"
+                            Background="#FF000000"
+                            Opacity="0"
+                            Visibility="Collapsed"
+                            Cursor="Hand"
+                            MouseLeftButtonDown="OnSettingsBackdropMouseLeftButtonDown" />
+
+                    <!-- Layered Dual Settings Sheet (iOS spatial depth modal, GPU Scale/Translate/Opacity only) -->
+                    <Border x:Name="SettingsOverlayPanel"
+                            Grid.Row="2"
+                            Grid.RowSpan="3"
+                            Panel.ZIndex="20"
+                            Margin="16,4,16,6"
+                            MaxWidth="820"
+                            CornerRadius="20"
+                            Background="{DynamicResource PopupSurfaceBrush}"
+                            BorderBrush="{DynamicResource GlassEdgeGradientBrush}"
+                            BorderThickness="1.2"
+                            Padding="16"
+                            Visibility="Collapsed"
+                            Opacity="0"
+                            RenderTransformOrigin="0.5,0.5">
+                        <Border.RenderTransform>
+                            <TransformGroup>
+                                <ScaleTransform x:Name="SettingsPanelScale" ScaleX="1" ScaleY="1" />
+                                <TranslateTransform x:Name="SettingsPanelTranslate" Y="0" />
+                            </TransformGroup>
+                        </Border.RenderTransform>
+                        <Grid>
                             <Grid.RowDefinitions>
                                 <RowDefinition Height="Auto" />
                                 <RowDefinition Height="12" />
                                 <RowDefinition Height="*" />
                             </Grid.RowDefinitions>
 
-                            <!-- Dual Settings Capsule Switcher -->
-                            <Border Grid.Row="0"
-                                    HorizontalAlignment="Left"
-                                    CornerRadius="18"
-                                    Background="{DynamicResource GlassPillBrush}"
-                                    BorderBrush="{DynamicResource GlassBorderBrush}"
-                                    BorderThickness="1"
-                                    Padding="3">
-                                <StackPanel Orientation="Horizontal">
-                                    <RadioButton Content="音乐库设置"
-                                                 GroupName="DualSettingsTabs"
-                                                 Style="{StaticResource GlowModeRadioStyle}"
-                                                 IsChecked="{Binding IsLibrarySettingsTabSelected, Mode=OneWay}"
-                                                 Command="{Binding SelectSettingsTabCommand}"
-                                                 CommandParameter="0" />
-                                    <RadioButton Content="播放器设置"
-                                                 GroupName="DualSettingsTabs"
-                                                 Margin="2,0,0,0"
-                                                 Style="{StaticResource GlowModeRadioStyle}"
-                                                 IsChecked="{Binding IsPlayerSettingsTabSelected, Mode=OneWay}"
-                                                 Command="{Binding SelectSettingsTabCommand}"
-                                                 CommandParameter="1" />
-                                </StackPanel>
-                            </Border>
+                            <!-- Dual Settings Capsule Switcher + Dismiss Button -->
+                            <Grid Grid.Row="0">
+                                <Border HorizontalAlignment="Left"
+                                        CornerRadius="18"
+                                        Background="{DynamicResource GlassPillBrush}"
+                                        BorderBrush="{DynamicResource GlassBorderBrush}"
+                                        BorderThickness="1"
+                                        Padding="3">
+                                    <StackPanel Orientation="Horizontal">
+                                        <RadioButton Content="音乐库设置"
+                                                     GroupName="DualSettingsTabs"
+                                                     Style="{StaticResource GlowModeRadioStyle}"
+                                                     IsChecked="{Binding IsLibrarySettingsTabSelected, Mode=OneWay}"
+                                                     Command="{Binding SelectSettingsTabCommand}"
+                                                     CommandParameter="0" />
+                                        <RadioButton Content="播放器设置"
+                                                     GroupName="DualSettingsTabs"
+                                                     Margin="2,0,0,0"
+                                                     Style="{StaticResource GlowModeRadioStyle}"
+                                                     IsChecked="{Binding IsPlayerSettingsTabSelected, Mode=OneWay}"
+                                                     Command="{Binding SelectSettingsTabCommand}"
+                                                     CommandParameter="1" />
+                                    </StackPanel>
+                                </Border>
+
+                                <Button Style="{StaticResource CaptionCloseButtonStyle}"
+                                        HorizontalAlignment="Right"
+                                        VerticalAlignment="Center"
+                                        Command="{Binding CloseSettingsCommand}"
+                                        ToolTip="收起设置 (Esc)">
+                                    <Path Data="M 1.5,1.5 L 9.5,9.5 M 9.5,1.5 L 1.5,9.5"
+                                          Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                          StrokeThickness="1.4" StrokeStartLineCap="Round"
+                                          Width="9" Height="9" Stretch="Uniform" />
+                                </Button>
+                            </Grid>
 
                             <!-- TAB 0: Music Library Settings (Existing Audio/EQ + Library Font Size) -->
                             <ScrollViewer Grid.Row="2"
@@ -978,11 +1085,15 @@
                                           Visibility="{Binding IsLibrarySettingsTabSelected, Converter={StaticResource BoolToVis}}">
                                 <StackPanel>
                                     <!-- Card 1: Audio Output & WASAPI -->
-                                    <Border CornerRadius="20"
+                                    <Border x:Name="LibSettingsCard1"
+                                            CornerRadius="20"
                                             Background="{DynamicResource GlassCardBrush}"
                                             BorderBrush="{DynamicResource GlassBorderBrush}"
                                             BorderThickness="1"
                                             Padding="16,12">
+                                        <Border.RenderTransform>
+                                            <TranslateTransform Y="0" />
+                                        </Border.RenderTransform>
                                         <StackPanel>
                                             <Grid Margin="0,0,0,8">
                                                 <TextBlock Text="音频输出" FontSize="{DynamicResource LibTitleFontSize}" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}" VerticalAlignment="Center" HorizontalAlignment="Left" />
@@ -1020,12 +1131,16 @@
                                     </Border>
 
                                     <!-- Card 2: 10-Band Equalizer -->
-                                    <Border Margin="0,12,0,0"
+                                    <Border x:Name="LibSettingsCard2"
+                                            Margin="0,12,0,0"
                                             CornerRadius="20"
                                             Background="{DynamicResource GlassCardBrush}"
                                             BorderBrush="{DynamicResource GlassBorderBrush}"
                                             BorderThickness="1"
                                             Padding="16,12">
+                                        <Border.RenderTransform>
+                                            <TranslateTransform Y="0" />
+                                        </Border.RenderTransform>
                                         <StackPanel>
                                             <Grid>
                                                 <CheckBox HorizontalAlignment="Left" IsChecked="{Binding SettingsPanel.IsEqualizerEnabled, Mode=TwoWay}" Style="{StaticResource GlowSwitchStyle}">
@@ -1033,22 +1148,64 @@
                                                 </CheckBox>
                                                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
                                                     <TextBlock Text="{Binding SettingsPanel.ActivePresetName, StringFormat=当前：{0}}" FontSize="{DynamicResource LibMetaFontSize}" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                                    <Button Content="+ 存为预设" Height="26" Padding="10,0" Margin="0,0,6,0" Style="{StaticResource PanelPillButtonStyle}" Command="{Binding SettingsPanel.BeginSaveCustomPresetCommand}" />
                                                     <Button Content="重置" Height="26" Padding="11,0" Style="{StaticResource PanelPillButtonStyle}" Command="{Binding SettingsPanel.ResetEqualizerCommand}" />
                                                 </StackPanel>
                                             </Grid>
 
-                                            <ItemsControl Margin="0,8,0,8" ItemsSource="{Binding SettingsPanel.Presets}">
-                                                <ItemsControl.ItemsPanel>
-                                                    <ItemsPanelTemplate>
-                                                        <StackPanel Orientation="Horizontal" />
-                                                    </ItemsPanelTemplate>
-                                                </ItemsControl.ItemsPanel>
-                                                <ItemsControl.ItemTemplate>
-                                                    <DataTemplate>
-                                                        <Button Content="{Binding Name}" Margin="0,0,8,0" Style="{StaticResource PresetPillButtonStyle}" Command="{Binding DataContext.SettingsPanel.ApplyPresetCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" />
-                                                    </DataTemplate>
-                                                </ItemsControl.ItemTemplate>
-                                            </ItemsControl>
+                                            <StackPanel Margin="0,8,0,8">
+                                                <Border CornerRadius="14"
+                                                        Background="{DynamicResource GlassPillBrush}"
+                                                        BorderBrush="{DynamicResource PrimaryBrush}"
+                                                        BorderThickness="1"
+                                                        Padding="8,3"
+                                                        Margin="0,0,0,6"
+                                                        HorizontalAlignment="Left"
+                                                        Visibility="{Binding SettingsPanel.IsCreatingPreset, Converter={StaticResource BoolToVis}}">
+                                                    <StackPanel Orientation="Horizontal">
+                                                        <TextBox Width="130"
+                                                                 Text="{Binding SettingsPanel.NewPresetName, UpdateSourceTrigger=PropertyChanged}"
+                                                                 FontFamily="{StaticResource AppFont}"
+                                                                 Background="Transparent"
+                                                                 BorderThickness="0"
+                                                                 Foreground="{DynamicResource TextPrimaryBrush}"
+                                                                 CaretBrush="{DynamicResource PrimaryBrush}"
+                                                                 FontSize="{DynamicResource LibBodyFontSize}"
+                                                                 VerticalAlignment="Center"
+                                                                 KeyDown="OnPresetNameKeyDown" />
+                                                        <Button Content="保存" Height="24" Padding="10,0" Style="{StaticResource PrimaryActionButtonStyle}" Command="{Binding SettingsPanel.ConfirmSaveCustomPresetCommand}" />
+                                                        <Button Content="取消" Height="24" Padding="10,0" Margin="4,0,0,0" Style="{StaticResource PanelPillButtonStyle}" Command="{Binding SettingsPanel.CancelSaveCustomPresetCommand}" />
+                                                    </StackPanel>
+                                                </Border>
+
+                                                <ItemsControl ItemsSource="{Binding SettingsPanel.Presets}">
+                                                    <ItemsControl.ItemsPanel>
+                                                        <ItemsPanelTemplate>
+                                                            <WrapPanel Orientation="Horizontal" />
+                                                        </ItemsPanelTemplate>
+                                                    </ItemsControl.ItemsPanel>
+                                                    <ItemsControl.ItemTemplate>
+                                                        <DataTemplate>
+                                                            <Button Content="{Binding Name}"
+                                                                    Margin="0,0,6,4"
+                                                                    Tag="{Binding DataContext.SettingsPanel, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                                    Style="{StaticResource PresetPillButtonStyle}"
+                                                                    Command="{Binding DataContext.SettingsPanel.ApplyPresetCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                                    CommandParameter="{Binding}">
+                                                                <Button.ContextMenu>
+                                                                    <ContextMenu Style="{StaticResource GlowContextMenuStyle}">
+                                                                        <MenuItem Header="删除此预设"
+                                                                                  Style="{StaticResource DangerMenuItemStyle}"
+                                                                                  Visibility="{Binding IsCustom, Converter={StaticResource BoolToVis}}"
+                                                                                  Command="{Binding PlacementTarget.Tag.DeleteCustomPresetCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                                                                                  CommandParameter="{Binding}" />
+                                                                    </ContextMenu>
+                                                                </Button.ContextMenu>
+                                                            </Button>
+                                                        </DataTemplate>
+                                                    </ItemsControl.ItemTemplate>
+                                                </ItemsControl>
+                                            </StackPanel>
 
                                             <Grid Margin="0,4,0,0">
                                                 <Grid.ColumnDefinitions>
@@ -1084,12 +1241,16 @@
                                     </Border>
 
                                     <!-- Card 3: Audio Protection & Library Font Size -->
-                                    <Border Margin="0,12,0,0"
+                                    <Border x:Name="LibSettingsCard3"
+                                            Margin="0,12,0,0"
                                             CornerRadius="20"
                                             Background="{DynamicResource GlassCardBrush}"
                                             BorderBrush="{DynamicResource GlassBorderBrush}"
                                             BorderThickness="1"
                                             Padding="16,12">
+                                        <Border.RenderTransform>
+                                            <TranslateTransform Y="0" />
+                                        </Border.RenderTransform>
                                         <Grid>
                                             <Grid.ColumnDefinitions>
                                                 <ColumnDefinition Width="Auto" />
@@ -1132,11 +1293,15 @@
                                           Visibility="{Binding IsPlayerSettingsTabSelected, Converter={StaticResource BoolToVis}}">
                                 <StackPanel>
                                     <!-- Card 1: Player Lyric Font Size & Line Spacing -->
-                                    <Border CornerRadius="20"
+                                    <Border x:Name="PlayerSettingsCard1"
+                                            CornerRadius="20"
                                             Background="{DynamicResource GlassCardBrush}"
                                             BorderBrush="{DynamicResource GlassBorderBrush}"
                                             BorderThickness="1"
                                             Padding="16,14">
+                                        <Border.RenderTransform>
+                                            <TranslateTransform Y="0" />
+                                        </Border.RenderTransform>
                                         <StackPanel>
                                             <Grid Margin="0,0,0,12">
                                                 <TextBlock Text="播放器字体与歌词间距" FontSize="{DynamicResource LibTitleFontSize}" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}" VerticalAlignment="Center" HorizontalAlignment="Left" />
@@ -1202,12 +1367,16 @@
                                     </Border>
 
                                     <!-- Card 2: 3D Lyrics, Vinyl Spindle & Window Behavior -->
-                                    <Border Margin="0,12,0,0"
+                                    <Border x:Name="PlayerSettingsCard2"
+                                            Margin="0,12,0,0"
                                             CornerRadius="20"
                                             Background="{DynamicResource GlassCardBrush}"
                                             BorderBrush="{DynamicResource GlassBorderBrush}"
                                             BorderThickness="1"
                                             Padding="16,14">
+                                        <Border.RenderTransform>
+                                            <TranslateTransform Y="0" />
+                                        </Border.RenderTransform>
                                         <StackPanel>
                                             <Grid>
                                                 <Grid.ColumnDefinitions>
@@ -1234,6 +1403,13 @@
                                                                              IsChecked="{Binding Player.IsUltraTilt3DLyricsMode, Mode=OneWay}"
                                                                              Command="{Binding Player.SelectLyricDisplayModeCommand}"
                                                                              CommandParameter="2" />
+                                                                <RadioButton Content="隐藏"
+                                                                             GroupName="LibLyric3DMode"
+                                                                             Margin="2,0,0,0"
+                                                                             Style="{StaticResource GlowModeRadioStyle}"
+                                                                             IsChecked="{Binding Player.IsLyricsHidden, Mode=OneWay}"
+                                                                             Command="{Binding Player.SelectLyricDisplayModeCommand}"
+                                                                             CommandParameter="3" />
                                                             </StackPanel>
                                                         </Border>
                                                     </StackPanel>
@@ -1330,7 +1506,7 @@
                                 </StackPanel>
                             </ScrollViewer>
                         </Grid>
-                    </Grid>
+                    </Border>
                 </Grid>
             </Grid>
         </Border>
