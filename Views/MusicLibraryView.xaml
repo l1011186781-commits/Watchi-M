@@ -1,0 +1,1338 @@
+<UserControl x:Class="WatchiM.Views.MusicLibraryView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:conv="clr-namespace:WatchiM.Converters"
+             xmlns:models="clr-namespace:WatchiM.Models"
+             FontFamily="{StaticResource AppFont}"
+             UseLayoutRounding="True"
+             SnapsToDevicePixels="True"
+             TextOptions.TextFormattingMode="Display">
+
+    <UserControl.Resources>
+        <conv:BoolToVisibilityConverter x:Key="BoolToVis" />
+        <conv:InverseBoolConverter x:Key="InvBool" />
+    </UserControl.Resources>
+
+    <Grid>
+        <!-- Crisp Edge-to-Edge Liquid Glass Board (Zero outer blur halo, zero LayoutTransform blur) -->
+        <Border Background="{DynamicResource GlassBackdropBrush}"
+                BorderBrush="{DynamicResource GlassEdgeGradientBrush}"
+                CornerRadius="20"
+                BorderThickness="1.2">
+
+            <Grid>
+                <Grid Margin="16">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="12" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="12" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+
+                    <!-- ROW 0: Top Header + Floating Glass Capsule Search + Theme Switch + Settings + Actions + Caption -->
+                    <Grid Grid.Row="0" MouseLeftButtonDown="OnTopBarMouseLeftButtonDown" Background="#01000000">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+
+                        <!-- Left: Back Pill -->
+                        <Button Grid.Column="0"
+                                Style="{StaticResource PanelPillButtonStyle}"
+                                Command="{Binding BackToPlayerCommand}"
+                                ToolTip="回到唱片播放界面">
+                            <StackPanel Orientation="Horizontal">
+                                <Path Data="M 7,1 L 2,6 L 7,11 M 2.5,6 L 12,6"
+                                      Stroke="{DynamicResource TextBodyBrush}"
+                                      StrokeThickness="1.4"
+                                      StrokeStartLineCap="Round"
+                                      StrokeEndLineCap="Round"
+                                      StrokeLineJoin="Round"
+                                      Width="11" Height="10"
+                                      Stretch="Uniform"
+                                      Margin="0,0,6,0" />
+                                <TextBlock Text="返回" FontSize="{DynamicResource LibBodyFontSize}" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Button>
+
+                        <!-- Title & Count -->
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="14,0,8,0">
+                            <TextBlock Text="{Binding HeaderTitle}"
+                                       FontSize="{DynamicResource LibTitleFontSize}"
+                                       FontWeight="SemiBold"
+                                       Foreground="{DynamicResource TextPrimaryBrush}"
+                                       VerticalAlignment="Center" />
+                            <TextBlock Text="{Binding SongCountText}"
+                                       FontSize="{DynamicResource LibMetaFontSize}"
+                                       Foreground="{DynamicResource TextSecondaryBrush}"
+                                       Margin="8,2,0,0"
+                                       VerticalAlignment="Center" />
+                        </StackPanel>
+
+                        <!-- Floating Glass Capsule Search Box -->
+                        <Border Grid.Column="2"
+                                MaxWidth="250"
+                                MinWidth="135"
+                                Height="{DynamicResource LibControlHeight}"
+                                HorizontalAlignment="Right"
+                                Margin="0,0,8,0"
+                                CornerRadius="15"
+                                Padding="12,0"
+                                Visibility="{Binding ShowSearchAndSort, Converter={StaticResource BoolToVis}}">
+                            <Border.Style>
+                                <Style TargetType="Border">
+                                    <Setter Property="Background" Value="{DynamicResource GlassPillBrush}" />
+                                    <Setter Property="BorderBrush" Value="{DynamicResource GlassBorderBrush}" />
+                                    <Setter Property="BorderThickness" Value="1" />
+                                    <Style.Triggers>
+                                        <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                                            <Setter Property="Background" Value="{DynamicResource GlassPillActiveBrush}" />
+                                            <Setter Property="BorderBrush" Value="{DynamicResource PrimaryBrush}" />
+                                        </Trigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Border.Style>
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Path Grid.Column="0"
+                                      Data="M 5,1 A 4,4 0 1 1 5,9 A 4,4 0 1 1 5,1 M 8,8 L 11,11"
+                                      Stroke="{DynamicResource TextSecondaryBrush}"
+                                      StrokeThickness="1.4"
+                                      StrokeStartLineCap="Round"
+                                      StrokeEndLineCap="Round"
+                                      Width="11" Height="11"
+                                      Stretch="Uniform"
+                                      Margin="0,0,7,0"
+                                      VerticalAlignment="Center" />
+                                <Grid Grid.Column="1">
+                                    <TextBlock Text="搜索歌曲、歌手或专辑"
+                                               FontSize="{DynamicResource LibBodyFontSize}"
+                                               Foreground="{DynamicResource TextSecondaryBrush}"
+                                               VerticalAlignment="Center"
+                                               IsHitTestVisible="False">
+                                        <TextBlock.Style>
+                                            <Style TargetType="TextBlock">
+                                                <Setter Property="Visibility" Value="Collapsed" />
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding SearchQuery}" Value="">
+                                                        <Setter Property="Visibility" Value="Visible" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </TextBlock.Style>
+                                    </TextBlock>
+                                    <TextBox Text="{Binding SearchQuery, UpdateSourceTrigger=PropertyChanged}"
+                                             FontFamily="{StaticResource AppFont}"
+                                             Background="Transparent"
+                                             BorderThickness="0"
+                                             Foreground="{DynamicResource TextPrimaryBrush}"
+                                             CaretBrush="{DynamicResource PrimaryBrush}"
+                                             FontSize="{DynamicResource LibBodyFontSize}"
+                                             VerticalAlignment="Center" />
+                                </Grid>
+                            </Grid>
+                        </Border>
+
+                        <!-- Right Actions: Theme Switch + Settings + Add Folder + Refresh -->
+                        <StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center">
+                            <!-- One-Click Theme Switch ("云璃" / "墨璃") -->
+                            <Button Style="{StaticResource PanelPillButtonStyle}"
+                                    Command="{Binding Player.ToggleThemeCommand}"
+                                    ToolTip="切换云璃 / 墨璃双主题">
+                                <StackPanel Orientation="Horizontal">
+                                    <Grid Width="13" Height="13" Margin="0,0,6,0" VerticalAlignment="Center">
+                                        <!-- Moon icon (Dark = 墨璃) -->
+                                        <Path Data="M 9.5,1.8 A 4.8,4.8 0 1 0 11.8,9.2 A 3.8,3.8 0 1 1 9.5,1.8 Z"
+                                              Stroke="{DynamicResource PrimaryBrush}"
+                                              StrokeThickness="1.35"
+                                              StrokeLineJoin="Round"
+                                              Stretch="Uniform"
+                                              Visibility="{Binding Player.IsDarkTheme, Converter={StaticResource BoolToVis}}" />
+                                        <!-- Sun icon (Light = 云璃) -->
+                                        <Path Data="M 6.5,3.5 A 3,3 0 1 1 6.5,9.5 A 3,3 0 1 1 6.5,3.5 M 6.5,0.8 L 6.5,2 M 6.5,11 L 6.5,12.2 M 0.8,6.5 L 2,6.5 M 11,6.5 L 12.2,6.5 M 2.4,2.4 L 3.3,3.3 M 9.7,9.7 L 10.6,10.6 M 10.6,2.4 L 9.7,3.3 M 3.3,9.7 L 2.4,10.6"
+                                              Stroke="{DynamicResource PrimaryBrush}"
+                                              StrokeThickness="1.35"
+                                              StrokeStartLineCap="Round"
+                                              Stretch="Uniform"
+                                              Visibility="{Binding Player.IsDarkTheme, Converter={StaticResource BoolToVis}, ConverterParameter=Invert}" />
+                                    </Grid>
+                                    <TextBlock Text="{Binding Player.ThemeName}" FontSize="{DynamicResource LibBodyFontSize}" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </Button>
+
+                            <!-- Audio & Settings Toggle Pill -->
+                            <Button Margin="6,0,0,0"
+                                    Height="{DynamicResource LibControlHeight}"
+                                    Padding="11,0"
+                                    Cursor="Hand"
+                                    Command="{Binding ToggleSettingsCommand}"
+                                    ToolTip="音效与设置">
+                                <Button.Template>
+                                    <ControlTemplate TargetType="Button">
+                                        <Border x:Name="Bg"
+                                                CornerRadius="15"
+                                                Background="{DynamicResource GlassPillBrush}"
+                                                BorderBrush="{DynamicResource GlassBorderBrush}"
+                                                BorderThickness="1"
+                                                Padding="{TemplateBinding Padding}">
+                                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                <Path x:Name="Icon"
+                                                      Data="M 2,1 L 2,11 M 6,1 L 6,11 M 10,1 L 10,11 M 0.5,4 L 3.5,4 M 4.5,8 L 7.5,8 M 8.5,3.5 L 11.5,3.5"
+                                                      Stroke="{DynamicResource TextBodyBrush}"
+                                                      StrokeThickness="1.4"
+                                                      StrokeStartLineCap="Round"
+                                                      Width="12" Height="11"
+                                                      Stretch="Uniform"
+                                                      Margin="0,0,6,0" />
+                                                <TextBlock x:Name="Txt"
+                                                           Text="设置"
+                                                           FontSize="{DynamicResource LibBodyFontSize}"
+                                                           Foreground="{DynamicResource TextBodyBrush}" />
+                                            </StackPanel>
+                                        </Border>
+                                        <ControlTemplate.Triggers>
+                                            <DataTrigger Binding="{Binding IsSettingsSelected}" Value="True">
+                                                <Setter TargetName="Bg" Property="Background" Value="{DynamicResource PlayingRowGlowBrush}" />
+                                                <Setter TargetName="Bg" Property="BorderBrush" Value="{DynamicResource PrimaryBrush}" />
+                                                <Setter TargetName="Icon" Property="Stroke" Value="{DynamicResource PrimaryBrush}" />
+                                                <Setter TargetName="Txt" Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+                                            </DataTrigger>
+                                            <Trigger Property="IsMouseOver" Value="True">
+                                                <Setter TargetName="Bg" Property="BorderBrush" Value="{DynamicResource GlassEdgeStartBrush}" />
+                                            </Trigger>
+                                        </ControlTemplate.Triggers>
+                                    </ControlTemplate>
+                                </Button.Template>
+                            </Button>
+
+                            <Button Content="+ 添加文件夹"
+                                    Margin="6,0,0,0"
+                                    Style="{StaticResource PrimaryActionButtonStyle}"
+                                    Command="{Binding AddFolderCommand}"
+                                    Visibility="{Binding ShowSearchAndSort, Converter={StaticResource BoolToVis}}" />
+                            <Button Content="刷新"
+                                    Margin="6,0,0,0"
+                                    Style="{StaticResource PanelPillButtonStyle}"
+                                    Command="{Binding RescanAllCommand}"
+                                    Visibility="{Binding ShowSearchAndSort, Converter={StaticResource BoolToVis}}"
+                                    ToolTip="重新扫描音乐文件夹" />
+                        </StackPanel>
+
+                        <!-- Window Caption Controls -->
+                        <StackPanel Grid.Column="4" Orientation="Horizontal" VerticalAlignment="Center" Margin="8,0,0,0">
+                            <Button Style="{StaticResource CaptionGlyphButtonStyle}" Click="OnMinimizeClick" ToolTip="最小化">
+                                <Path Data="M 1,5 L 10,5"
+                                      Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                      StrokeThickness="1.4" StrokeStartLineCap="Round"
+                                      Width="10" Height="10" Stretch="Uniform" />
+                            </Button>
+                            <Button Style="{StaticResource CaptionGlyphButtonStyle}" Margin="2,0,0,0" Click="OnMaximizeClick" ToolTip="最大化 / 还原">
+                                <Rectangle Width="9" Height="9"
+                                           Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                           StrokeThickness="1.4" />
+                            </Button>
+                            <Button Style="{StaticResource CaptionCloseButtonStyle}" Margin="2,0,0,0" Click="OnCloseClick" ToolTip="退出">
+                                <Path Data="M 1.5,1.5 L 9.5,9.5 M 9.5,1.5 L 1.5,9.5"
+                                      Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                      StrokeThickness="1.4" StrokeStartLineCap="Round"
+                                      Width="9" Height="9" Stretch="Uniform" />
+                            </Button>
+                        </StackPanel>
+                    </Grid>
+
+                    <!-- ROW 2: iOS Capsule Segmented Control (全部 / 歌单 / 歌手 / 专辑) + Sort Controls -->
+                    <Grid Grid.Row="2">
+                        <!-- iOS Sliding Pill Segmented Control -->
+                        <Border Width="296"
+                                Height="36"
+                                HorizontalAlignment="Left"
+                                CornerRadius="18"
+                                Background="{DynamicResource GlassPillBrush}"
+                                BorderBrush="{DynamicResource GlassBorderBrush}"
+                                BorderThickness="1"
+                                Padding="3">
+                            <Grid>
+                                <!-- Sliding Glass Thumb -->
+                                <Border x:Name="SegmentIndicator"
+                                        Width="72"
+                                        Height="28"
+                                        HorizontalAlignment="Left"
+                                        CornerRadius="14"
+                                        Background="{DynamicResource GlassPillActiveBrush}"
+                                        BorderBrush="{DynamicResource GlassEdgeStartBrush}"
+                                        BorderThickness="1">
+                                    <Border.RenderTransform>
+                                        <TranslateTransform x:Name="SegmentSlideTransform" X="0" />
+                                    </Border.RenderTransform>
+                                </Border>
+
+                                <!-- 4 Segment Buttons -->
+                                <UniformGrid Columns="4">
+                                    <Button Content="全部"
+                                            Command="{Binding SelectSegmentCommand}"
+                                            CommandParameter="0"
+                                            Cursor="Hand"
+                                            FontSize="{DynamicResource LibBodyFontSize}">
+                                        <Button.Template>
+                                            <ControlTemplate TargetType="Button">
+                                                <Border Background="#01000000">
+                                                    <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                </Border>
+                                            </ControlTemplate>
+                                        </Button.Template>
+                                        <Button.Style>
+                                            <Style TargetType="Button">
+                                                <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding ActiveSegment}" Value="{x:Static models:LibrarySegment.All}">
+                                                        <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+                                                        <Setter Property="FontWeight" Value="SemiBold" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Button.Style>
+                                    </Button>
+
+                                    <Button Content="歌单"
+                                            Command="{Binding SelectSegmentCommand}"
+                                            CommandParameter="1"
+                                            Cursor="Hand"
+                                            FontSize="{DynamicResource LibBodyFontSize}">
+                                        <Button.Template>
+                                            <ControlTemplate TargetType="Button">
+                                                <Border Background="#01000000">
+                                                    <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                </Border>
+                                            </ControlTemplate>
+                                        </Button.Template>
+                                        <Button.Style>
+                                            <Style TargetType="Button">
+                                                <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding ActiveSegment}" Value="{x:Static models:LibrarySegment.Playlists}">
+                                                        <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+                                                        <Setter Property="FontWeight" Value="SemiBold" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Button.Style>
+                                    </Button>
+
+                                    <Button Content="歌手"
+                                            Command="{Binding SelectSegmentCommand}"
+                                            CommandParameter="2"
+                                            Cursor="Hand"
+                                            FontSize="{DynamicResource LibBodyFontSize}">
+                                        <Button.Template>
+                                            <ControlTemplate TargetType="Button">
+                                                <Border Background="#01000000">
+                                                    <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                </Border>
+                                            </ControlTemplate>
+                                        </Button.Template>
+                                        <Button.Style>
+                                            <Style TargetType="Button">
+                                                <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding ActiveSegment}" Value="{x:Static models:LibrarySegment.Artists}">
+                                                        <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+                                                        <Setter Property="FontWeight" Value="SemiBold" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Button.Style>
+                                    </Button>
+
+                                    <Button Content="专辑"
+                                            Command="{Binding SelectSegmentCommand}"
+                                            CommandParameter="3"
+                                            Cursor="Hand"
+                                            FontSize="{DynamicResource LibBodyFontSize}">
+                                        <Button.Template>
+                                            <ControlTemplate TargetType="Button">
+                                                <Border Background="#01000000">
+                                                    <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                </Border>
+                                            </ControlTemplate>
+                                        </Button.Template>
+                                        <Button.Style>
+                                            <Style TargetType="Button">
+                                                <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding ActiveSegment}" Value="{x:Static models:LibrarySegment.Albums}">
+                                                        <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+                                                        <Setter Property="FontWeight" Value="SemiBold" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Button.Style>
+                                    </Button>
+                                </UniformGrid>
+                            </Grid>
+                        </Border>
+
+                        <!-- Right: Album Detail Back Pill / Sort Dropdown -->
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                            <StackPanel Orientation="Horizontal"
+                                        Margin="0,0,8,0"
+                                        Visibility="{Binding IsAlbumDetailVisible, Converter={StaticResource BoolToVis}}">
+                                <Button Content="← 全部专辑"
+                                        Style="{StaticResource PanelPillButtonStyle}"
+                                        Command="{Binding CloseAlbumDetailCommand}" />
+                                <Button Content="播放专辑"
+                                        Margin="6,0,0,0"
+                                        Style="{StaticResource PrimaryActionButtonStyle}"
+                                        Command="{Binding PlayAlbumCommand}"
+                                        CommandParameter="{Binding SelectedAlbum}" />
+                            </StackPanel>
+
+                            <StackPanel Orientation="Horizontal"
+                                        Visibility="{Binding ShowSearchAndSort, Converter={StaticResource BoolToVis}}">
+                                <ComboBox Width="98"
+                                          Style="{StaticResource GlowComboBoxStyle}"
+                                          ItemsSource="{Binding SortOptions}"
+                                          SelectedItem="{Binding SelectedSortOption, Mode=TwoWay}"
+                                          ToolTip="排序方式" />
+                                <Button Width="30"
+                                        Height="30"
+                                        Margin="6,0,0,0"
+                                        Padding="0"
+                                        Style="{StaticResource PanelPillButtonStyle}"
+                                        Command="{Binding ToggleSortDirectionCommand}"
+                                        ToolTip="切换升序 / 降序">
+                                    <Grid>
+                                        <Path Data="M 6,1 L 6,11 M 2,7 L 6,11 L 10,7"
+                                              Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                              StrokeThickness="1.4" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                                              Width="10" Height="11" Stretch="Uniform"
+                                              Visibility="{Binding IsSortDescending, Converter={StaticResource BoolToVis}}" />
+                                        <Path Data="M 6,11 L 6,1 M 2,5 L 6,1 L 10,5"
+                                              Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                              StrokeThickness="1.4" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                                              Width="10" Height="11" Stretch="Uniform"
+                                              Visibility="{Binding IsSortDescending, Converter={StaticResource BoolToVis}, ConverterParameter=Invert}" />
+                                    </Grid>
+                                </Button>
+                            </StackPanel>
+                        </StackPanel>
+                    </Grid>
+
+                    <!-- ROW 4: Main Content Surface -->
+                    <Grid Grid.Row="4">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                        </Grid.RowDefinitions>
+
+                        <!-- Sub-bar for Custom Playlists (when 歌单 segment active) -->
+                        <Border Grid.Row="0"
+                                Margin="0,0,0,12"
+                                CornerRadius="20"
+                                Background="{DynamicResource GlassCardBrush}"
+                                BorderBrush="{DynamicResource GlassBorderBrush}"
+                                BorderThickness="1"
+                                Padding="12,8"
+                                Visibility="{Binding IsPlaylistsSubBarVisible, Converter={StaticResource BoolToVis}}">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+
+                                <ScrollViewer Grid.Column="0" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+                                    <ItemsControl ItemsSource="{Binding Playlists}">
+                                        <ItemsControl.ItemsPanel>
+                                            <ItemsPanelTemplate>
+                                                <StackPanel Orientation="Horizontal" />
+                                            </ItemsPanelTemplate>
+                                        </ItemsControl.ItemsPanel>
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Button Margin="0,0,8,0"
+                                                        Height="28"
+                                                        Padding="12,0"
+                                                        Cursor="Hand"
+                                                        Tag="{Binding DataContext, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                        Command="{Binding DataContext.SelectPlaylistCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                        CommandParameter="{Binding}">
+                                                    <Button.ContextMenu>
+                                                        <ContextMenu Style="{StaticResource GlowContextMenuStyle}">
+                                                            <MenuItem Header="删除歌单"
+                                                                      Style="{StaticResource DangerMenuItemStyle}"
+                                                                      Command="{Binding PlacementTarget.Tag.DeletePlaylistCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                                                                      CommandParameter="{Binding}" />
+                                                        </ContextMenu>
+                                                    </Button.ContextMenu>
+                                                    <Button.Template>
+                                                        <ControlTemplate TargetType="Button">
+                                                            <Border x:Name="Bg"
+                                                                    CornerRadius="14"
+                                                                    Background="{DynamicResource GlassPillBrush}"
+                                                                    BorderBrush="{DynamicResource GlassBorderBrush}"
+                                                                    BorderThickness="1"
+                                                                    Padding="{TemplateBinding Padding}">
+                                                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                                    <TextBlock Text="{Binding Name}" FontSize="13" Foreground="{DynamicResource TextBodyBrush}" />
+                                                                    <TextBlock Text="{Binding SongPaths.Count, StringFormat={} · {0}}" FontSize="11" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" />
+                                                                </StackPanel>
+                                                            </Border>
+                                                            <ControlTemplate.Triggers>
+                                                                <Trigger Property="IsMouseOver" Value="True">
+                                                                    <Setter TargetName="Bg" Property="BorderBrush" Value="{DynamicResource PrimaryBrush}" />
+                                                                </Trigger>
+                                                            </ControlTemplate.Triggers>
+                                                        </ControlTemplate>
+                                                    </Button.Template>
+                                                </Button>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </ScrollViewer>
+
+                                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <Border CornerRadius="14"
+                                            Background="{DynamicResource GlassPillBrush}"
+                                            BorderBrush="{DynamicResource PrimaryBrush}"
+                                            BorderThickness="1"
+                                            Padding="8,2"
+                                            Margin="0,0,8,0"
+                                            Visibility="{Binding IsCreatingPlaylist, Converter={StaticResource BoolToVis}}">
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBox Width="120"
+                                                     Text="{Binding NewPlaylistName, UpdateSourceTrigger=PropertyChanged}"
+                                                     FontFamily="{StaticResource AppFont}"
+                                                     Background="Transparent"
+                                                     BorderThickness="0"
+                                                     Foreground="{DynamicResource TextPrimaryBrush}"
+                                                     CaretBrush="{DynamicResource PrimaryBrush}"
+                                                     FontSize="13"
+                                                     VerticalAlignment="Center"
+                                                     KeyDown="OnNewPlaylistKeyDown" />
+                                            <Button Content="创建" Height="24" Padding="10,0" Style="{StaticResource PrimaryActionButtonStyle}" Command="{Binding ConfirmCreatePlaylistCommand}" />
+                                            <Button Content="取消" Height="24" Padding="10,0" Margin="4,0,0,0" Style="{StaticResource PanelPillButtonStyle}" Command="{Binding CancelCreatePlaylistCommand}" />
+                                        </StackPanel>
+                                    </Border>
+
+                                    <Button Content="+ 新建歌单"
+                                            Style="{StaticResource PanelPillButtonStyle}"
+                                            Command="{Binding BeginCreatePlaylistCommand}" />
+                                </StackPanel>
+                            </Grid>
+                        </Border>
+
+                        <!-- CONTENT A: Glass Song List (全部 / 歌单 / 专辑详情) -->
+                        <Border Grid.Row="1"
+                                CornerRadius="20"
+                                Background="{DynamicResource GlassCardBrush}"
+                                BorderBrush="{DynamicResource GlassBorderBrush}"
+                                BorderThickness="1"
+                                Padding="12,10"
+                                Visibility="{Binding IsSongListVisible, Converter={StaticResource BoolToVis}}">
+                            <Grid>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="*" />
+                                    <RowDefinition Height="Auto" />
+                                </Grid.RowDefinitions>
+
+                                <Grid Grid.Row="0" Margin="10,2,14,8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="52" />
+                                        <ColumnDefinition Width="1.2*" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="52" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="1" Text="歌曲" FontSize="{DynamicResource LibMetaFontSize}" Foreground="{DynamicResource TextSecondaryBrush}" />
+                                    <TextBlock Grid.Column="2" Text="歌手与专辑" FontSize="{DynamicResource LibMetaFontSize}" Foreground="{DynamicResource TextSecondaryBrush}" />
+                                    <TextBlock Grid.Column="3" Text="时长" FontSize="{DynamicResource LibMetaFontSize}" Foreground="{DynamicResource TextSecondaryBrush}" HorizontalAlignment="Right" />
+                                </Grid>
+
+                                <ListBox x:Name="SongsListBox"
+                                         Grid.Row="1"
+                                         ItemsSource="{Binding DisplayedSongs}"
+                                         Background="Transparent"
+                                         BorderThickness="0"
+                                         ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                         ScrollViewer.CanContentScroll="True"
+                                         VirtualizingPanel.IsVirtualizing="True"
+                                         VirtualizingPanel.VirtualizationMode="Recycling"
+                                         MouseDoubleClick="OnSongsListDoubleClick">
+                                    <ListBox.ItemContainerStyle>
+                                        <Style TargetType="ListBoxItem">
+                                            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                                            <Setter Property="Padding" Value="0" />
+                                            <Setter Property="Margin" Value="0,2" />
+                                            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+                                            <Setter Property="Template">
+                                                <Setter.Value>
+                                                    <ControlTemplate TargetType="ListBoxItem">
+                                                        <Border x:Name="RowBg"
+                                                                CornerRadius="12"
+                                                                Background="{DynamicResource GlassPillBrush}"
+                                                                BorderBrush="Transparent"
+                                                                BorderThickness="1"
+                                                                Padding="8,6"
+                                                                Cursor="Hand">
+                                                            <ContentPresenter />
+                                                        </Border>
+                                                        <ControlTemplate.Triggers>
+                                                            <Trigger Property="IsMouseOver" Value="True">
+                                                                <Setter TargetName="RowBg" Property="Background" Value="{DynamicResource GlassCardHoverBrush}" />
+                                                                <Setter TargetName="RowBg" Property="BorderBrush" Value="{DynamicResource GlassBorderBrush}" />
+                                                            </Trigger>
+                                                            <DataTrigger Binding="{Binding IsCurrentPlaying}" Value="True">
+                                                                <Setter TargetName="RowBg" Property="Background" Value="{DynamicResource PlayingRowGlowBrush}" />
+                                                                <Setter TargetName="RowBg" Property="BorderBrush" Value="{DynamicResource PrimaryBrush}" />
+                                                            </DataTrigger>
+                                                        </ControlTemplate.Triggers>
+                                                    </ControlTemplate>
+                                                </Setter.Value>
+                                            </Setter>
+                                        </Style>
+                                    </ListBox.ItemContainerStyle>
+
+                                    <ListBox.ItemTemplate>
+                                        <DataTemplate>
+                                            <Grid Tag="{Binding DataContext, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                  ContextMenuOpening="OnSongRowContextMenuOpening">
+                                                <Grid.ContextMenu>
+                                                    <ContextMenu Style="{StaticResource GlowContextMenuStyle}">
+                                                        <MenuItem Header="立即播放"
+                                                                  Style="{StaticResource GlowMenuItemStyle}"
+                                                                  Command="{Binding PlacementTarget.Tag.PlaySongAndReturnCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                                                                  CommandParameter="{Binding}" />
+                                                        <MenuItem Header="加入播放队列"
+                                                                  Style="{StaticResource GlowMenuItemStyle}"
+                                                                  Command="{Binding PlacementTarget.Tag.AddToQueueCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                                                                  CommandParameter="{Binding}" />
+                                                        <MenuItem Header="添加到歌单"
+                                                                  Tag="{Binding}"
+                                                                  Style="{StaticResource GlowMenuItemStyle}" />
+                                                        <Separator Background="{DynamicResource GlassDividerBrush}" Margin="6,3" />
+                                                        <MenuItem Header="从列表删除"
+                                                                  Style="{StaticResource DangerMenuItemStyle}"
+                                                                  Command="{Binding PlacementTarget.Tag.DeleteSongCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                                                                  CommandParameter="{Binding}" />
+                                                    </ContextMenu>
+                                                </Grid.ContextMenu>
+
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="1.2*" />
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="60" />
+                                                </Grid.ColumnDefinitions>
+
+                                                <Border Grid.Column="0"
+                                                        Width="{DynamicResource LibThumbSize}" Height="{DynamicResource LibThumbSize}"
+                                                        CornerRadius="10"
+                                                        Background="{DynamicResource GlassPillBrush}"
+                                                        BorderBrush="{DynamicResource GlassBorderBrush}"
+                                                        BorderThickness="1"
+                                                        Margin="0,0,12,0"
+                                                        HorizontalAlignment="Left"
+                                                        ClipToBounds="True">
+                                                    <Grid>
+                                                        <Path Data="M 7,2 L 7,12 A 2.5,2.2 0 1 1 5.5,10 L 5.5,3.5 L 13,2 L 13,10.5 A 2.5,2.2 0 1 1 11.5,8.5 L 11.5,1.2 Z"
+                                                              Stroke="{DynamicResource TextSecondaryBrush}"
+                                                              StrokeThickness="1.4" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                                                              Width="14" Height="14" Stretch="Uniform"
+                                                              HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                        <Image Source="{Binding CoverThumbnail}" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality" />
+                                                    </Grid>
+                                                </Border>
+
+                                                <TextBlock Grid.Column="1"
+                                                           Text="{Binding DisplayTitle}"
+                                                           FontSize="{DynamicResource LibBodyFontSize}"
+                                                           Foreground="{DynamicResource TextPrimaryBrush}"
+                                                           TextTrimming="CharacterEllipsis"
+                                                           Margin="0,0,8,0"
+                                                           VerticalAlignment="Center" />
+
+                                                <StackPanel Grid.Column="2" VerticalAlignment="Center" Margin="0,0,8,0">
+                                                    <TextBlock Text="{Binding DisplayArtist}" FontSize="{DynamicResource LibBodyFontSize}" Foreground="{DynamicResource TextBodyBrush}" TextTrimming="CharacterEllipsis" />
+                                                    <TextBlock Text="{Binding DisplayAlbum}" FontSize="{DynamicResource LibMetaFontSize}" Foreground="{DynamicResource TextSecondaryBrush}" TextTrimming="CharacterEllipsis" />
+                                                </StackPanel>
+
+                                                <TextBlock Grid.Column="3"
+                                                           Text="{Binding DurationText}"
+                                                           FontSize="{DynamicResource LibMetaFontSize}"
+                                                           Foreground="{DynamicResource TextSecondaryBrush}"
+                                                           HorizontalAlignment="Right"
+                                                           VerticalAlignment="Center" />
+                                            </Grid>
+                                        </DataTemplate>
+                                    </ListBox.ItemTemplate>
+                                </ListBox>
+
+                                <!-- Empty State -->
+                                <StackPanel Grid.Row="1"
+                                            VerticalAlignment="Center"
+                                            HorizontalAlignment="Center"
+                                            Visibility="{Binding IsEmpty, Converter={StaticResource BoolToVis}}">
+                                    <TextBlock Text="列表里还没有歌" FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}" HorizontalAlignment="Center" />
+                                    <TextBlock Text="选一个本地音乐文件夹，自动整理歌名、歌手与专辑封面" FontSize="13" Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,8,0,16" HorizontalAlignment="Center" />
+                                    <Button Content="选择音乐文件夹" HorizontalAlignment="Center" Style="{StaticResource PrimaryActionButtonStyle}" Command="{Binding AddFolderCommand}" />
+                                </StackPanel>
+
+                                <!-- Scan Bar -->
+                                <Border Grid.Row="2"
+                                        Margin="0,8,0,0"
+                                        Padding="12,6"
+                                        CornerRadius="12"
+                                        Background="{DynamicResource GlassPillBrush}"
+                                        BorderBrush="{DynamicResource GlassBorderBrush}"
+                                        BorderThickness="1"
+                                        Visibility="{Binding IsScanning, Converter={StaticResource BoolToVis}}">
+                                    <TextBlock Text="{Binding ScanStatusText}" FontSize="11" Foreground="{DynamicResource TextBodyBrush}" />
+                                </Border>
+                            </Grid>
+                        </Border>
+
+                        <!-- CONTENT B: Artists Split View (歌手分段) -->
+                        <Grid Grid.Row="1"
+                              Visibility="{Binding IsArtistsViewVisible, Converter={StaticResource BoolToVis}}">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="220" />
+                                <ColumnDefinition Width="12" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+
+                            <Border Grid.Column="0"
+                                    CornerRadius="20"
+                                    Background="{DynamicResource GlassCardBrush}"
+                                    BorderBrush="{DynamicResource GlassBorderBrush}"
+                                    BorderThickness="1"
+                                    Padding="10">
+                                <ListBox ItemsSource="{Binding ArtistGroups}"
+                                         SelectedItem="{Binding SelectedArtist, Mode=OneWay}"
+                                         Background="Transparent"
+                                         BorderThickness="0"
+                                         ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                         ScrollViewer.CanContentScroll="True"
+                                         VirtualizingPanel.IsVirtualizing="True"
+                                         VirtualizingPanel.VirtualizationMode="Recycling">
+                                    <ListBox.ItemContainerStyle>
+                                        <Style TargetType="ListBoxItem">
+                                            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                                            <Setter Property="Padding" Value="0" />
+                                            <Setter Property="Margin" Value="0,2" />
+                                            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+                                            <Setter Property="Template">
+                                                <Setter.Value>
+                                                    <ControlTemplate TargetType="ListBoxItem">
+                                                        <Border x:Name="Bg" CornerRadius="12" Background="Transparent" BorderBrush="Transparent" BorderThickness="1" Padding="8" Cursor="Hand">
+                                                            <ContentPresenter />
+                                                        </Border>
+                                                        <ControlTemplate.Triggers>
+                                                            <Trigger Property="IsMouseOver" Value="True">
+                                                                <Setter TargetName="Bg" Property="Background" Value="{DynamicResource GlassPillBrush}" />
+                                                            </Trigger>
+                                                            <Trigger Property="IsSelected" Value="True">
+                                                                <Setter TargetName="Bg" Property="Background" Value="{DynamicResource PlayingRowGlowBrush}" />
+                                                                <Setter TargetName="Bg" Property="BorderBrush" Value="{DynamicResource PrimaryBrush}" />
+                                                            </Trigger>
+                                                        </ControlTemplate.Triggers>
+                                                    </ControlTemplate>
+                                                </Setter.Value>
+                                            </Setter>
+                                        </Style>
+                                    </ListBox.ItemContainerStyle>
+                                    <ListBox.ItemTemplate>
+                                        <DataTemplate>
+                                            <Grid MouseLeftButtonUp="OnArtistItemClick">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="42" />
+                                                    <ColumnDefinition Width="*" />
+                                                </Grid.ColumnDefinitions>
+                                                <Border Grid.Column="0" Width="34" Height="34" CornerRadius="17" Background="{DynamicResource GlassPillBrush}" BorderBrush="{DynamicResource GlassBorderBrush}" BorderThickness="1" ClipToBounds="True" HorizontalAlignment="Left">
+                                                    <Image Source="{Binding CoverThumbnail}" Stretch="UniformToFill" />
+                                                </Border>
+                                                <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                                    <TextBlock Text="{Binding Name}" FontSize="{DynamicResource LibBodyFontSize}" Foreground="{DynamicResource TextPrimaryBrush}" TextTrimming="CharacterEllipsis" />
+                                                    <TextBlock Text="{Binding Subtitle}" FontSize="{DynamicResource LibMetaFontSize}" Foreground="{DynamicResource TextSecondaryBrush}" />
+                                                </StackPanel>
+                                            </Grid>
+                                        </DataTemplate>
+                                    </ListBox.ItemTemplate>
+                                </ListBox>
+                            </Border>
+
+                            <Border Grid.Column="2"
+                                    CornerRadius="20"
+                                    Background="{DynamicResource GlassCardBrush}"
+                                    BorderBrush="{DynamicResource GlassBorderBrush}"
+                                    BorderThickness="1"
+                                    Padding="12,10">
+                                <ListBox ItemsSource="{Binding DisplayedSongs}"
+                                         Background="Transparent"
+                                         BorderThickness="0"
+                                         ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                         ScrollViewer.CanContentScroll="True"
+                                         VirtualizingPanel.IsVirtualizing="True"
+                                         VirtualizingPanel.VirtualizationMode="Recycling"
+                                         MouseDoubleClick="OnArtistSongsDoubleClick">
+                                    <ListBox.ItemContainerStyle>
+                                        <Style TargetType="ListBoxItem">
+                                            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                                            <Setter Property="Padding" Value="0" />
+                                            <Setter Property="Margin" Value="0,2" />
+                                            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+                                            <Setter Property="Template">
+                                                <Setter.Value>
+                                                    <ControlTemplate TargetType="ListBoxItem">
+                                                        <Border x:Name="RowBg" CornerRadius="12" Background="{DynamicResource GlassPillBrush}" BorderBrush="Transparent" BorderThickness="1" Padding="10,7" Cursor="Hand">
+                                                            <ContentPresenter />
+                                                        </Border>
+                                                        <ControlTemplate.Triggers>
+                                                            <Trigger Property="IsMouseOver" Value="True">
+                                                                <Setter TargetName="RowBg" Property="Background" Value="{DynamicResource GlassCardHoverBrush}" />
+                                                            </Trigger>
+                                                            <DataTrigger Binding="{Binding IsCurrentPlaying}" Value="True">
+                                                                <Setter TargetName="RowBg" Property="Background" Value="{DynamicResource PlayingRowGlowBrush}" />
+                                                                <Setter TargetName="RowBg" Property="BorderBrush" Value="{DynamicResource PrimaryBrush}" />
+                                                            </DataTrigger>
+                                                        </ControlTemplate.Triggers>
+                                                    </ControlTemplate>
+                                                </Setter.Value>
+                                            </Setter>
+                                        </Style>
+                                    </ListBox.ItemContainerStyle>
+                                    <ListBox.ItemTemplate>
+                                        <DataTemplate>
+                                            <Grid Tag="{Binding DataContext, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                  ContextMenuOpening="OnSongRowContextMenuOpening">
+                                                <Grid.ContextMenu>
+                                                    <ContextMenu Style="{StaticResource GlowContextMenuStyle}">
+                                                        <MenuItem Header="立即播放"
+                                                                  Style="{StaticResource GlowMenuItemStyle}"
+                                                                  Command="{Binding PlacementTarget.Tag.PlaySongAndReturnCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                                                                  CommandParameter="{Binding}" />
+                                                        <MenuItem Header="加入播放队列"
+                                                                  Style="{StaticResource GlowMenuItemStyle}"
+                                                                  Command="{Binding PlacementTarget.Tag.AddToQueueCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                                                                  CommandParameter="{Binding}" />
+                                                        <MenuItem Header="添加到歌单"
+                                                                  Tag="{Binding}"
+                                                                  Style="{StaticResource GlowMenuItemStyle}" />
+                                                        <Separator Background="{DynamicResource GlassDividerBrush}" Margin="6,3" />
+                                                        <MenuItem Header="从列表删除"
+                                                                  Style="{StaticResource DangerMenuItemStyle}"
+                                                                  Command="{Binding PlacementTarget.Tag.DeleteSongCommand, RelativeSource={RelativeSource AncestorType=ContextMenu}}"
+                                                                  CommandParameter="{Binding}" />
+                                                    </ContextMenu>
+                                                </Grid.ContextMenu>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="52" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Grid.Column="0" Text="{Binding DisplayTitle}" FontSize="{DynamicResource LibBodyFontSize}" Foreground="{DynamicResource TextPrimaryBrush}" TextTrimming="CharacterEllipsis" />
+                                                <TextBlock Grid.Column="1" Text="{Binding DisplayAlbum}" FontSize="{DynamicResource LibMetaFontSize}" Foreground="{DynamicResource TextSecondaryBrush}" Margin="10,0" VerticalAlignment="Center" />
+                                                <TextBlock Grid.Column="2" Text="{Binding DurationText}" FontSize="{DynamicResource LibMetaFontSize}" Foreground="{DynamicResource TextSecondaryBrush}" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                                            </Grid>
+                                        </DataTemplate>
+                                    </ListBox.ItemTemplate>
+                                </ListBox>
+                            </Border>
+                        </Grid>
+
+                        <!-- CONTENT C: iOS Liquid Glass Album Cards Grid (专辑分段, responsive WrapPanel) -->
+                        <Border Grid.Row="1"
+                                CornerRadius="20"
+                                Background="{DynamicResource GlassCardBrush}"
+                                BorderBrush="{DynamicResource GlassBorderBrush}"
+                                BorderThickness="1"
+                                Padding="12"
+                                Visibility="{Binding IsAlbumsGridVisible, Converter={StaticResource BoolToVis}}">
+                            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                                <ItemsControl ItemsSource="{Binding AlbumGroups}">
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate>
+                                            <WrapPanel Orientation="Horizontal" />
+                                        </ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Button Margin="6"
+                                                    Cursor="Hand"
+                                                    Command="{Binding DataContext.OpenAlbumCommand, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                                                    CommandParameter="{Binding}">
+                                                <Button.Template>
+                                                    <ControlTemplate TargetType="Button">
+                                                        <Border x:Name="Card"
+                                                                Width="{DynamicResource LibAlbumCardWidth}"
+                                                                CornerRadius="20"
+                                                                Background="{DynamicResource GlassPillBrush}"
+                                                                BorderBrush="{DynamicResource GlassBorderBrush}"
+                                                                BorderThickness="1.1"
+                                                                Padding="10">
+                                                            <Border.RenderTransform>
+                                                                <TranslateTransform x:Name="CardFloat" Y="0" />
+                                                            </Border.RenderTransform>
+                                                            <StackPanel>
+                                                                <!-- Cover Image on Top -->
+                                                                <Border Width="{DynamicResource LibAlbumCoverSize}" Height="{DynamicResource LibAlbumCoverSize}"
+                                                                        CornerRadius="14"
+                                                                        Background="{DynamicResource GlassCardBrush}"
+                                                                        BorderBrush="{DynamicResource GlassBorderBrush}"
+                                                                        BorderThickness="1"
+                                                                        ClipToBounds="True">
+                                                                    <Grid>
+                                                                        <Path Data="M 7,2 L 7,12 A 2.5,2.2 0 1 1 5.5,10 L 5.5,3.5 L 13,2 L 13,10.5 A 2.5,2.2 0 1 1 11.5,8.5 L 11.5,1.2 Z"
+                                                                              Stroke="{DynamicResource TextSecondaryBrush}"
+                                                                              StrokeThickness="1.4" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
+                                                                              Width="26" Height="26" Stretch="Uniform"
+                                                                              HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                                        <Image Source="{Binding CoverThumbnail}" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality" />
+                                                                    </Grid>
+                                                                </Border>
+                                                                <!-- Title & Artist Below -->
+                                                                <TextBlock Text="{Binding AlbumName}"
+                                                                           FontSize="{DynamicResource LibBodyFontSize}"
+                                                                           FontWeight="SemiBold"
+                                                                           Foreground="{DynamicResource TextPrimaryBrush}"
+                                                                           TextTrimming="CharacterEllipsis"
+                                                                           Margin="2,8,2,2" />
+                                                                <TextBlock Text="{Binding MetaText}"
+                                                                           FontSize="{DynamicResource LibMetaFontSize}"
+                                                                           Foreground="{DynamicResource TextSecondaryBrush}"
+                                                                           TextTrimming="CharacterEllipsis"
+                                                                           Margin="2,0" />
+                                                            </StackPanel>
+                                                        </Border>
+                                                        <ControlTemplate.Triggers>
+                                                            <Trigger Property="IsMouseOver" Value="True">
+                                                                <Setter TargetName="Card" Property="Background" Value="{DynamicResource GlassCardHoverBrush}" />
+                                                                <Setter TargetName="Card" Property="BorderBrush" Value="{DynamicResource GlassEdgeStartBrush}" />
+                                                                <Trigger.EnterActions>
+                                                                    <BeginStoryboard>
+                                                                        <Storyboard>
+                                                                            <DoubleAnimation Storyboard.TargetName="CardFloat" Storyboard.TargetProperty="Y" To="-4" Duration="0:0:0.18" />
+                                                                        </Storyboard>
+                                                                    </BeginStoryboard>
+                                                                </Trigger.EnterActions>
+                                                                <Trigger.ExitActions>
+                                                                    <BeginStoryboard>
+                                                                        <Storyboard>
+                                                                            <DoubleAnimation Storyboard.TargetName="CardFloat" Storyboard.TargetProperty="Y" To="0" Duration="0:0:0.18" />
+                                                                        </Storyboard>
+                                                                    </BeginStoryboard>
+                                                                </Trigger.ExitActions>
+                                                            </Trigger>
+                                                        </ControlTemplate.Triggers>
+                                                    </ControlTemplate>
+                                                </Button.Template>
+                                            </Button>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </ScrollViewer>
+                        </Border>
+
+                        <!-- CONTENT D: Dual Settings (音乐库设置 + 播放器设置) -->
+                        <Grid Grid.Row="1"
+                              Visibility="{Binding IsSettingsSelected, Converter={StaticResource BoolToVis}}">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="12" />
+                                <RowDefinition Height="*" />
+                            </Grid.RowDefinitions>
+
+                            <!-- Dual Settings Capsule Switcher -->
+                            <Border Grid.Row="0"
+                                    HorizontalAlignment="Left"
+                                    CornerRadius="18"
+                                    Background="{DynamicResource GlassPillBrush}"
+                                    BorderBrush="{DynamicResource GlassBorderBrush}"
+                                    BorderThickness="1"
+                                    Padding="3">
+                                <StackPanel Orientation="Horizontal">
+                                    <RadioButton Content="音乐库设置"
+                                                 GroupName="DualSettingsTabs"
+                                                 Style="{StaticResource GlowModeRadioStyle}"
+                                                 IsChecked="{Binding IsLibrarySettingsTabSelected, Mode=OneWay}"
+                                                 Command="{Binding SelectSettingsTabCommand}"
+                                                 CommandParameter="0" />
+                                    <RadioButton Content="播放器设置"
+                                                 GroupName="DualSettingsTabs"
+                                                 Margin="2,0,0,0"
+                                                 Style="{StaticResource GlowModeRadioStyle}"
+                                                 IsChecked="{Binding IsPlayerSettingsTabSelected, Mode=OneWay}"
+                                                 Command="{Binding SelectSettingsTabCommand}"
+                                                 CommandParameter="1" />
+                                </StackPanel>
+                            </Border>
+
+                            <!-- TAB 0: Music Library Settings (Existing Audio/EQ + Library Font Size) -->
+                            <ScrollViewer Grid.Row="2"
+                                          VerticalScrollBarVisibility="Auto"
+                                          Visibility="{Binding IsLibrarySettingsTabSelected, Converter={StaticResource BoolToVis}}">
+                                <StackPanel>
+                                    <!-- Card 1: Audio Output & WASAPI -->
+                                    <Border CornerRadius="20"
+                                            Background="{DynamicResource GlassCardBrush}"
+                                            BorderBrush="{DynamicResource GlassBorderBrush}"
+                                            BorderThickness="1"
+                                            Padding="16,12">
+                                        <StackPanel>
+                                            <Grid Margin="0,0,0,8">
+                                                <TextBlock Text="音频输出" FontSize="{DynamicResource LibTitleFontSize}" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}" VerticalAlignment="Center" HorizontalAlignment="Left" />
+                                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                                    <Ellipse Width="6" Height="6" Fill="{DynamicResource PrimaryBrush}" Margin="0,0,6,0" VerticalAlignment="Center" />
+                                                    <TextBlock Text="{Binding SettingsPanel.PipelineStatusText}" FontSize="{DynamicResource LibMetaFontSize}" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" />
+                                                </StackPanel>
+                                            </Grid>
+
+                                            <Grid Margin="0,0,0,8">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Grid.Column="0" Text="输出设备" FontSize="{DynamicResource LibBodyFontSize}" Foreground="{DynamicResource TextBodyBrush}" VerticalAlignment="Center" Margin="0,0,14,0" />
+                                                <ComboBox Grid.Column="1" Style="{StaticResource GlowComboBoxStyle}" ItemsSource="{Binding SettingsPanel.OutputDevices}" SelectedItem="{Binding SettingsPanel.SelectedDevice, Mode=TwoWay}" />
+                                                <Button Grid.Column="2" Content="刷新" Margin="8,0,0,0" Style="{StaticResource PanelPillButtonStyle}" Command="{Binding SettingsPanel.RefreshDevicesCommand}" />
+                                            </Grid>
+
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="*" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Grid.Column="0" Text="输出模式" FontSize="{DynamicResource LibBodyFontSize}" Foreground="{DynamicResource TextBodyBrush}" VerticalAlignment="Center" Margin="0,0,14,0" />
+                                                <Border Grid.Column="1" HorizontalAlignment="Left" CornerRadius="15" Background="{DynamicResource GlassPillBrush}" BorderBrush="{DynamicResource GlassBorderBrush}" BorderThickness="1" Padding="2">
+                                                    <StackPanel Orientation="Horizontal">
+                                                        <RadioButton Content="WASAPI 共享" GroupName="LibWasapiMode" Style="{StaticResource GlowModeRadioStyle}" IsChecked="{Binding SettingsPanel.UseExclusiveMode, Converter={StaticResource InvBool}, Mode=TwoWay}" />
+                                                        <RadioButton Content="WASAPI 独占" GroupName="LibWasapiMode" Margin="2,0,0,0" Style="{StaticResource GlowModeRadioStyle}" IsChecked="{Binding SettingsPanel.UseExclusiveMode, Mode=TwoWay}" />
+                                                    </StackPanel>
+                                                </Border>
+                                            </Grid>
+                                        </StackPanel>
+                                    </Border>
+
+                                    <!-- Card 2: 10-Band Equalizer -->
+                                    <Border Margin="0,12,0,0"
+                                            CornerRadius="20"
+                                            Background="{DynamicResource GlassCardBrush}"
+                                            BorderBrush="{DynamicResource GlassBorderBrush}"
+                                            BorderThickness="1"
+                                            Padding="16,12">
+                                        <StackPanel>
+                                            <Grid>
+                                                <CheckBox HorizontalAlignment="Left" IsChecked="{Binding SettingsPanel.IsEqualizerEnabled, Mode=TwoWay}" Style="{StaticResource GlowSwitchStyle}">
+                                                    <TextBlock Text="10 段均衡器" FontSize="{DynamicResource LibTitleFontSize}" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}" />
+                                                </CheckBox>
+                                                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                                    <TextBlock Text="{Binding SettingsPanel.ActivePresetName, StringFormat=当前：{0}}" FontSize="{DynamicResource LibMetaFontSize}" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                                    <Button Content="重置" Height="26" Padding="11,0" Style="{StaticResource PanelPillButtonStyle}" Command="{Binding SettingsPanel.ResetEqualizerCommand}" />
+                                                </StackPanel>
+                                            </Grid>
+
+                                            <ItemsControl Margin="0,8,0,8" ItemsSource="{Binding SettingsPanel.Presets}">
+                                                <ItemsControl.ItemsPanel>
+                                                    <ItemsPanelTemplate>
+                                                        <StackPanel Orientation="Horizontal" />
+                                                    </ItemsPanelTemplate>
+                                                </ItemsControl.ItemsPanel>
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate>
+                                                        <Button Content="{Binding Name}" Margin="0,0,8,0" Style="{StaticResource PresetPillButtonStyle}" Command="{Binding DataContext.SettingsPanel.ApplyPresetCommand, RelativeSource={RelativeSource AncestorType=UserControl}}" CommandParameter="{Binding}" />
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+
+                                            <Grid Margin="0,4,0,0">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="32" />
+                                                    <ColumnDefinition Width="*" />
+                                                </Grid.ColumnDefinitions>
+                                                <Grid Grid.Column="0" Height="102" VerticalAlignment="Center" Margin="0,0,4,0">
+                                                    <TextBlock Text="+12" FontSize="{DynamicResource LibMetaFontSize}" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Top" HorizontalAlignment="Right" />
+                                                    <TextBlock Text="0" FontSize="{DynamicResource LibMetaFontSize}" Foreground="{DynamicResource TextBodyBrush}" VerticalAlignment="Center" HorizontalAlignment="Right" />
+                                                    <TextBlock Text="-12" FontSize="{DynamicResource LibMetaFontSize}" Foreground="{DynamicResource TextSecondaryBrush}" VerticalAlignment="Bottom" HorizontalAlignment="Right" />
+                                                </Grid>
+                                                <Grid Grid.Column="1">
+                                                    <Border Height="1" Background="{DynamicResource GlassDividerBrush}" VerticalAlignment="Center" IsHitTestVisible="False" />
+                                                    <ItemsControl ItemsSource="{Binding SettingsPanel.EqualizerBands}">
+                                                        <ItemsControl.ItemsPanel>
+                                                            <ItemsPanelTemplate>
+                                                                <UniformGrid Columns="10" />
+                                                            </ItemsPanelTemplate>
+                                                        </ItemsControl.ItemsPanel>
+                                                        <ItemsControl.ItemTemplate>
+                                                            <DataTemplate>
+                                                                <StackPanel HorizontalAlignment="Center">
+                                                                    <TextBlock Text="{Binding GainDb, StringFormat={}{0:+0.#;-0.#;0}}" FontSize="{DynamicResource LibMetaFontSize}" Foreground="{DynamicResource TextBodyBrush}" HorizontalAlignment="Center" Margin="0,0,0,4" />
+                                                                    <Slider Style="{StaticResource VerticalEqSliderStyle}" Value="{Binding GainDb, Mode=TwoWay}" IsEnabled="{Binding DataContext.SettingsPanel.IsEqualizerEnabled, RelativeSource={RelativeSource AncestorType=UserControl}}" />
+                                                                    <TextBlock Text="{Binding Label}" FontSize="{DynamicResource LibMetaFontSize}" Foreground="{DynamicResource TextSecondaryBrush}" HorizontalAlignment="Center" Margin="0,4,0,0" />
+                                                                </StackPanel>
+                                                            </DataTemplate>
+                                                        </ItemsControl.ItemTemplate>
+                                                    </ItemsControl>
+                                                </Grid>
+                                            </Grid>
+                                        </StackPanel>
+                                    </Border>
+
+                                    <!-- Card 3: Audio Protection & Library Font Size -->
+                                    <Border Margin="0,12,0,0"
+                                            CornerRadius="20"
+                                            Background="{DynamicResource GlassCardBrush}"
+                                            BorderBrush="{DynamicResource GlassBorderBrush}"
+                                            BorderThickness="1"
+                                            Padding="16,12">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="25" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+
+                                            <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                                <CheckBox IsChecked="{Binding SettingsPanel.IsSoftLimiterEnabled, Mode=TwoWay}" Style="{StaticResource GlowSwitchStyle}">
+                                                    <TextBlock Text="防削波限幅" FontSize="{DynamicResource LibBodyFontSize}" Foreground="{DynamicResource TextBodyBrush}" />
+                                                </CheckBox>
+                                                <TextBlock Text="{Binding Player.LibraryAutoScale, StringFormat=自适应缩放：{0:0.00}x}"
+                                                           FontSize="{DynamicResource LibMetaFontSize}"
+                                                           Foreground="{DynamicResource TextSecondaryBrush}"
+                                                           Margin="0,10,0,0" />
+                                            </StackPanel>
+
+                                            <Border Grid.Column="1" Width="1" Background="{DynamicResource GlassDividerBrush}" HorizontalAlignment="Center" Margin="0,2" />
+
+                                            <Grid Grid.Column="2" VerticalAlignment="Center">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Grid.Column="0" Text="音乐库字体大小" FontSize="{DynamicResource LibBodyFontSize}" Foreground="{DynamicResource TextBodyBrush}" VerticalAlignment="Center" Margin="0,0,14,0" />
+                                                <Slider Grid.Column="1" Minimum="11" Maximum="18" TickFrequency="0.5" IsSnapToTickEnabled="True" Value="{Binding Player.LibraryFontSize, Mode=TwoWay}" Style="{StaticResource GlowHorizontalSliderStyle}" />
+                                                <TextBlock Grid.Column="2" Text="{Binding Player.LibraryFontSize, StringFormat={}{0:0.#}px}" FontSize="{DynamicResource LibMetaFontSize}" Foreground="{DynamicResource TextSecondaryBrush}" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="10,0,0,0" MinWidth="42" TextAlignment="Right" />
+                                                <Button Grid.Column="3" Content="重置" Height="26" Padding="10,0" Margin="8,0,0,0" Style="{StaticResource PanelPillButtonStyle}" Command="{Binding Player.ResetLibraryTypographyCommand}" />
+                                            </Grid>
+                                        </Grid>
+                                    </Border>
+                                </StackPanel>
+                            </ScrollViewer>
+
+                            <!-- TAB 1: Player Settings (Player Font Size, Lyric Spacing, Vinyl & Window) -->
+                            <ScrollViewer Grid.Row="2"
+                                          VerticalScrollBarVisibility="Auto"
+                                          Visibility="{Binding IsPlayerSettingsTabSelected, Converter={StaticResource BoolToVis}}">
+                                <StackPanel>
+                                    <!-- Card 1: Player Lyric Font Size & Line Spacing -->
+                                    <Border CornerRadius="20"
+                                            Background="{DynamicResource GlassCardBrush}"
+                                            BorderBrush="{DynamicResource GlassBorderBrush}"
+                                            BorderThickness="1"
+                                            Padding="16,14">
+                                        <StackPanel>
+                                            <Grid Margin="0,0,0,12">
+                                                <TextBlock Text="播放器字体与歌词间距" FontSize="{DynamicResource LibTitleFontSize}" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimaryBrush}" VerticalAlignment="Center" HorizontalAlignment="Left" />
+                                                <Button Content="恢复默认" Height="26" Padding="11,0" HorizontalAlignment="Right" Style="{StaticResource PanelPillButtonStyle}" Command="{Binding Player.ResetPlayerTypographyCommand}" />
+                                            </Grid>
+
+                                            <Grid Margin="0,0,0,10">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Grid.Column="0" Text="播放器字体大小" FontSize="{DynamicResource LibBodyFontSize}" Foreground="{DynamicResource TextBodyBrush}" VerticalAlignment="Center" Margin="0,0,14,0" />
+                                                <Slider Grid.Column="1" Minimum="16" Maximum="32" TickFrequency="0.5" IsSnapToTickEnabled="True" Value="{Binding Player.PlayerFontSize, Mode=TwoWay}" Style="{StaticResource GlowHorizontalSliderStyle}" />
+                                                <TextBlock Grid.Column="2" Text="{Binding Player.PlayerFontSize, StringFormat={}{0:0.#}px}" FontSize="{DynamicResource LibMetaFontSize}" Foreground="{DynamicResource TextSecondaryBrush}" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="10,0,0,0" MinWidth="46" TextAlignment="Right" />
+                                            </Grid>
+
+                                            <Grid Margin="0,0,0,12">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Grid.Column="0" Text="歌词上下间距" FontSize="{DynamicResource LibBodyFontSize}" Foreground="{DynamicResource TextBodyBrush}" VerticalAlignment="Center" Margin="0,0,14,0" />
+                                                <Slider Grid.Column="1" Minimum="0" Maximum="18" TickFrequency="0.5" IsSnapToTickEnabled="True" Value="{Binding Player.LyricLineSpacing, Mode=TwoWay}" Style="{StaticResource GlowHorizontalSliderStyle}" />
+                                                <TextBlock Grid.Column="2" Text="{Binding Player.LyricLineSpacing, StringFormat={}{0:0.#}px}" FontSize="{DynamicResource LibMetaFontSize}" Foreground="{DynamicResource TextSecondaryBrush}" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="10,0,0,0" MinWidth="46" TextAlignment="Right" />
+                                            </Grid>
+
+                                            <!-- Live Lyric Preview Box -->
+                                            <Border CornerRadius="14"
+                                                    Background="{DynamicResource GlassPillBrush}"
+                                                    BorderBrush="{DynamicResource GlassBorderBrush}"
+                                                    BorderThickness="1"
+                                                    Padding="14,10">
+                                                <StackPanel>
+                                                    <TextBlock Text="或许 它就这样"
+                                                               FontSize="{Binding Player.SecondaryLyricFontSize}"
+                                                               Foreground="{DynamicResource TextSecondaryBrush}"
+                                                               Margin="{Binding Player.LyricLineMargin}">
+                                                        <TextBlock.Effect>
+                                                            <DropShadowEffect Color="#F204060B" ShadowDepth="0" BlurRadius="{Binding Player.LyricOutlineBlurRadius}" Opacity="{Binding Player.LyricOutlineShadowOpacity}" RenderingBias="Performance" />
+                                                        </TextBlock.Effect>
+                                                    </TextBlock>
+                                                    <TextBlock Text="在风中慢慢飘远"
+                                                               FontSize="{Binding Player.PlayerFontSize}"
+                                                               FontWeight="SemiBold"
+                                                               Foreground="{DynamicResource TextPrimaryBrush}"
+                                                               Margin="{Binding Player.LyricLineMargin}">
+                                                        <TextBlock.Effect>
+                                                            <DropShadowEffect Color="#F204060B" ShadowDepth="0" BlurRadius="{Binding Player.LyricOutlineBlurRadius}" Opacity="{Binding Player.LyricOutlineShadowOpacity}" RenderingBias="Performance" />
+                                                        </TextBlock.Effect>
+                                                    </TextBlock>
+                                                    <TextBlock Text="留下温柔的旋律"
+                                                               FontSize="{Binding Player.SecondaryLyricFontSize}"
+                                                               Foreground="{DynamicResource TextSecondaryBrush}">
+                                                        <TextBlock.Effect>
+                                                            <DropShadowEffect Color="#F204060B" ShadowDepth="0" BlurRadius="{Binding Player.LyricOutlineBlurRadius}" Opacity="{Binding Player.LyricOutlineShadowOpacity}" RenderingBias="Performance" />
+                                                        </TextBlock.Effect>
+                                                    </TextBlock>
+                                                </StackPanel>
+                                            </Border>
+                                        </StackPanel>
+                                    </Border>
+
+                                    <!-- Card 2: 3D Lyrics, Vinyl Spindle & Window Behavior -->
+                                    <Border Margin="0,12,0,0"
+                                            CornerRadius="20"
+                                            Background="{DynamicResource GlassCardBrush}"
+                                            BorderBrush="{DynamicResource GlassBorderBrush}"
+                                            BorderThickness="1"
+                                            Padding="16,14">
+                                        <StackPanel>
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="25" />
+                                                    <ColumnDefinition Width="*" />
+                                                </Grid.ColumnDefinitions>
+
+                                                <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                        <TextBlock Text="歌词显示" FontSize="{DynamicResource LibBodyFontSize}" Foreground="{DynamicResource TextBodyBrush}" VerticalAlignment="Center" Margin="0,0,12,0" />
+                                                        <Border CornerRadius="15" Background="{DynamicResource GlassPillBrush}" BorderBrush="{DynamicResource GlassBorderBrush}" BorderThickness="1" Padding="2">
+                                                            <StackPanel Orientation="Horizontal">
+                                                                <RadioButton Content="经典"
+                                                                             GroupName="LibLyric3DMode"
+                                                                             Style="{StaticResource GlowModeRadioStyle}"
+                                                                             IsChecked="{Binding Player.IsClassicLyricsMode, Mode=OneWay}"
+                                                                             Command="{Binding Player.SelectLyricDisplayModeCommand}"
+                                                                             CommandParameter="0" />
+                                                                <RadioButton Content="超倾斜"
+                                                                             GroupName="LibLyric3DMode"
+                                                                             Margin="2,0,0,0"
+                                                                             Style="{StaticResource GlowModeRadioStyle}"
+                                                                             IsChecked="{Binding Player.IsUltraTilt3DLyricsMode, Mode=OneWay}"
+                                                                             Command="{Binding Player.SelectLyricDisplayModeCommand}"
+                                                                             CommandParameter="2" />
+                                                            </StackPanel>
+                                                        </Border>
+                                                    </StackPanel>
+                                                    <CheckBox Margin="0,10,0,0" IsChecked="{Binding Player.IsTopmost, Mode=TwoWay}" Style="{StaticResource GlowSwitchStyle}">
+                                                        <TextBlock Text="窗口置顶" FontSize="{DynamicResource LibBodyFontSize}" Foreground="{DynamicResource TextBodyBrush}" />
+                                                    </CheckBox>
+                                                    <CheckBox Margin="0,10,0,0" IsChecked="{Binding Player.IsLyricContrastBoostEnabled, Mode=TwoWay}" Style="{StaticResource GlowSwitchStyle}">
+                                                        <TextBlock Text="同色背景字体优化" FontSize="{DynamicResource LibBodyFontSize}" Foreground="{DynamicResource TextBodyBrush}" />
+                                                    </CheckBox>
+                                                    <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                                                        <TextBlock Text="主题风格" FontSize="{DynamicResource LibBodyFontSize}" Foreground="{DynamicResource TextBodyBrush}" VerticalAlignment="Center" Margin="0,0,12,0" />
+                                                        <Button Style="{StaticResource PanelPillButtonStyle}"
+                                                                Height="28"
+                                                                Command="{Binding Player.ToggleThemeCommand}">
+                                                            <TextBlock Text="{Binding Player.ThemeName, StringFormat=当前：{0}}" FontSize="{DynamicResource LibBodyFontSize}" />
+                                                        </Button>
+                                                    </StackPanel>
+                                                </StackPanel>
+
+                                                <Border Grid.Column="1" Width="1" Background="{DynamicResource GlassDividerBrush}" HorizontalAlignment="Center" Margin="0,2" />
+
+                                                <StackPanel Grid.Column="2" VerticalAlignment="Center">
+                                                    <Grid>
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="Auto" />
+                                                            <ColumnDefinition Width="*" />
+                                                            <ColumnDefinition Width="Auto" />
+                                                        </Grid.ColumnDefinitions>
+                                                        <TextBlock Grid.Column="0" Text="黑胶转速" FontSize="{DynamicResource LibBodyFontSize}" Foreground="{DynamicResource TextBodyBrush}" VerticalAlignment="Center" Margin="0,0,14,0" />
+                                                        <Slider Grid.Column="1" Minimum="4" Maximum="16" TickFrequency="0.5" IsSnapToTickEnabled="True" Value="{Binding SettingsPanel.VinylSecondsPerRevolution, Mode=TwoWay}" Style="{StaticResource GlowHorizontalSliderStyle}" />
+                                                        <TextBlock Grid.Column="2" Text="{Binding SettingsPanel.VinylSecondsPerRevolution, StringFormat={}{0:0.#}秒}" FontSize="{DynamicResource LibMetaFontSize}" Foreground="{DynamicResource TextSecondaryBrush}" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="10,0,0,0" MinWidth="44" TextAlignment="Right" />
+                                                    </Grid>
+
+                                                    <Grid Margin="0,12,0,0">
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="Auto" />
+                                                            <ColumnDefinition Width="*" />
+                                                            <ColumnDefinition Width="Auto" />
+                                                        </Grid.ColumnDefinitions>
+                                                        <TextBlock Grid.Column="0" Text="唱片大小" FontSize="{DynamicResource LibBodyFontSize}" Foreground="{DynamicResource TextBodyBrush}" VerticalAlignment="Center" Margin="0,0,14,0" />
+                                                        <Slider Grid.Column="1" Minimum="0.65" Maximum="1.60" TickFrequency="0.05" IsSnapToTickEnabled="True" Value="{Binding Player.PlayerScale, Mode=TwoWay}" Style="{StaticResource GlowHorizontalSliderStyle}" />
+                                                        <TextBlock Grid.Column="2" Text="{Binding Player.PlayerScale, StringFormat={}{0:0.00}x}" FontSize="{DynamicResource LibMetaFontSize}" Foreground="{DynamicResource TextSecondaryBrush}" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="10,0,0,0" MinWidth="44" TextAlignment="Right" />
+                                                    </Grid>
+                                                </StackPanel>
+                                            </Grid>
+
+                                            <Border Height="1" Background="{DynamicResource GlassDividerBrush}" Margin="0,12" />
+
+                                            <!-- Vinyl Center Spindle Options (4-tier optimization) -->
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="*" />
+                                                </Grid.ColumnDefinitions>
+
+                                                <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                                                    <TextBlock Text="中心轴孔" FontSize="{DynamicResource LibBodyFontSize}" Foreground="{DynamicResource TextBodyBrush}" VerticalAlignment="Center" Margin="0,0,12,0" />
+                                                    <Border CornerRadius="15" Background="{DynamicResource GlassPillBrush}" BorderBrush="{DynamicResource GlassBorderBrush}" BorderThickness="1" Padding="2">
+                                                        <StackPanel Orientation="Horizontal">
+                                                            <RadioButton Content="静止小圆盖"
+                                                                         GroupName="LibSpindleMode"
+                                                                         Style="{StaticResource GlowModeRadioStyle}"
+                                                                         IsChecked="{Binding Player.IsFrostedSpindleMode, Mode=OneWay}"
+                                                                         Command="{Binding Player.SelectSpindleModeCommand}"
+                                                                         CommandParameter="0" />
+                                                            <RadioButton Content="极简小孔"
+                                                                         GroupName="LibSpindleMode"
+                                                                         Margin="2,0,0,0"
+                                                                         Style="{StaticResource GlowModeRadioStyle}"
+                                                                         IsChecked="{Binding Player.IsSubtleHoleSpindleMode, Mode=OneWay}"
+                                                                         Command="{Binding Player.SelectSpindleModeCommand}"
+                                                                         CommandParameter="1" />
+                                                            <RadioButton Content="隐藏轴孔"
+                                                                         GroupName="LibSpindleMode"
+                                                                         Margin="2,0,0,0"
+                                                                         Style="{StaticResource GlowModeRadioStyle}"
+                                                                         IsChecked="{Binding Player.IsHiddenSpindleMode, Mode=OneWay}"
+                                                                         Command="{Binding Player.SelectSpindleModeCommand}"
+                                                                         CommandParameter="2" />
+                                                        </StackPanel>
+                                                    </Border>
+                                                </StackPanel>
+
+                                                <CheckBox Grid.Column="1"
+                                                          HorizontalAlignment="Right"
+                                                          VerticalAlignment="Center"
+                                                          IsChecked="{Binding Player.IsSpindleSmartAvoidanceEnabled, Mode=TwoWay}"
+                                                          Style="{StaticResource GlowSwitchStyle}">
+                                                    <TextBlock Text="中心复杂画面智能避让" FontSize="{DynamicResource LibBodyFontSize}" Foreground="{DynamicResource TextBodyBrush}" />
+                                                </CheckBox>
+                                            </Grid>
+                                        </StackPanel>
+                                    </Border>
+                                </StackPanel>
+                            </ScrollViewer>
+                        </Grid>
+                    </Grid>
+                </Grid>
+            </Grid>
+        </Border>
+    </Grid>
+</UserControl>
