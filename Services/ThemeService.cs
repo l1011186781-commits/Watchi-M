@@ -1,0 +1,251 @@
+using System.Windows;
+using System.Windows.Data;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
+using Application = System.Windows.Application;
+using Binding = System.Windows.Data.Binding;
+using Color = System.Windows.Media.Color;
+using Point = System.Windows.Point;
+
+namespace WatchiM.Services;
+
+/// <summary>
+/// Manages dual Liquid Glass themes ("云璃" Light and "墨璃" Dark) with smooth 0.3s color transitions.
+/// Uses DataBound SolidColorBrush instances (CanFreeze = false) so WPF never freezes brushes inside Styles/Templates.
+/// </summary>
+public sealed class ThemeService
+{
+    private static readonly Duration TransitionDuration = new(TimeSpan.FromMilliseconds(300));
+
+    private sealed class ThemeColorSlot : Animatable
+    {
+        public static readonly DependencyProperty ColorProperty =
+            DependencyProperty.Register(nameof(Color), typeof(Color), typeof(ThemeColorSlot));
+
+        public Color Color
+        {
+            get => (Color)GetValue(ColorProperty);
+            set => SetValue(ColorProperty, value);
+        }
+
+        protected override Freezable CreateInstanceCore() => new ThemeColorSlot();
+    }
+
+    private static readonly Dictionary<string, Color> DarkPalette = new()
+    {
+        ["GlassBackdropBrush"] = Color.FromArgb(0xE2, 0x0F, 0x13, 0x1C),
+        ["GlassCardBrush"] = Color.FromArgb(0x94, 0x18, 0x1E, 0x2B),
+        ["GlassCardHoverBrush"] = Color.FromArgb(0xBC, 0x24, 0x2C, 0x3E),
+        ["GlassPillBrush"] = Color.FromArgb(0x8E, 0x20, 0x27, 0x37),
+        ["GlassPillActiveBrush"] = Color.FromArgb(0xD6, 0x2E, 0x37, 0x4D),
+        ["GlassBorderBrush"] = Color.FromArgb(0x28, 0xFF, 0xFF, 0xFF),
+        ["GlassEdgeStartBrush"] = Color.FromArgb(0x52, 0xFF, 0xFF, 0xFF),
+        ["GlassEdgeEndBrush"] = Color.FromArgb(0x18, 0x94, 0xA3, 0xB8),
+        ["GlassInnerShadowBrush"] = Color.FromArgb(0x30, 0x00, 0x00, 0x00),
+        ["GlassDividerBrush"] = Color.FromArgb(0x20, 0xFF, 0xFF, 0xFF),
+        ["TextPrimaryBrush"] = Color.FromRgb(0xF8, 0xFA, 0xFC),
+        ["TextBodyBrush"] = Color.FromRgb(0xCB, 0xD5, 0xE1),
+        ["TextSecondaryBrush"] = Color.FromRgb(0x8D, 0x99, 0xAE),
+        ["PrimaryBrush"] = Color.FromRgb(0x5B, 0x8D, 0xEF),
+        ["PrimaryHoverBrush"] = Color.FromRgb(0x70, 0x9D, 0xF3),
+        ["PlayingRowGlowBrush"] = Color.FromArgb(0x32, 0x5B, 0x8D, 0xEF),
+        ["DangerBrush"] = Color.FromRgb(0xE0, 0x6C, 0x75),
+        ["DangerBgBrush"] = Color.FromArgb(0x22, 0xE0, 0x6C, 0x75),
+        ["DangerBorderBrush"] = Color.FromArgb(0x4A, 0xE0, 0x6C, 0x75),
+        ["ScrollThumbBrush"] = Color.FromArgb(0x42, 0xFF, 0xFF, 0xFF),
+        ["PopupSurfaceBrush"] = Color.FromArgb(0xF5, 0x16, 0x1B, 0x26),
+        ["SliderTrackBrush"] = Color.FromArgb(0x55, 0x94, 0xA3, 0xB8)
+    };
+
+    private static readonly Dictionary<string, Color> LightPalette = new()
+    {
+        ["GlassBackdropBrush"] = Color.FromArgb(0xE8, 0xF3, 0xF6, 0xFB),
+        ["GlassCardBrush"] = Color.FromArgb(0xBC, 0xFF, 0xFF, 0xFF),
+        ["GlassCardHoverBrush"] = Color.FromArgb(0xE6, 0xFF, 0xFF, 0xFF),
+        ["GlassPillBrush"] = Color.FromArgb(0xA4, 0xFF, 0xFF, 0xFF),
+        ["GlassPillActiveBrush"] = Color.FromArgb(0xF5, 0xFF, 0xFF, 0xFF),
+        ["GlassBorderBrush"] = Color.FromArgb(0x24, 0x0F, 0x17, 0x2A),
+        ["GlassEdgeStartBrush"] = Color.FromArgb(0xF5, 0xFF, 0xFF, 0xFF),
+        ["GlassEdgeEndBrush"] = Color.FromArgb(0x75, 0xCB, 0xD5, 0xE1),
+        ["GlassInnerShadowBrush"] = Color.FromArgb(0x12, 0x0F, 0x17, 0x2A),
+        ["GlassDividerBrush"] = Color.FromArgb(0x18, 0x0F, 0x17, 0x2A),
+        ["TextPrimaryBrush"] = Color.FromRgb(0x0F, 0x17, 0x2A),
+        ["TextBodyBrush"] = Color.FromRgb(0x33, 0x41, 0x55),
+        ["TextSecondaryBrush"] = Color.FromRgb(0x64, 0x74, 0x8B),
+        ["PrimaryBrush"] = Color.FromRgb(0x3B, 0x82, 0xF6),
+        ["PrimaryHoverBrush"] = Color.FromRgb(0x25, 0x63, 0xEB),
+        ["PlayingRowGlowBrush"] = Color.FromArgb(0x26, 0x3B, 0x82, 0xF6),
+        ["DangerBrush"] = Color.FromRgb(0xD9, 0x48, 0x54),
+        ["DangerBgBrush"] = Color.FromArgb(0x1A, 0xD9, 0x48, 0x54),
+        ["DangerBorderBrush"] = Color.FromArgb(0x45, 0xD9, 0x48, 0x54),
+        ["ScrollThumbBrush"] = Color.FromArgb(0x3A, 0x0F, 0x17, 0x2A),
+        ["PopupSurfaceBrush"] = Color.FromArgb(0xF5, 0xFF, 0xFF, 0xFF),
+        ["SliderTrackBrush"] = Color.FromArgb(0x48, 0x64, 0x74, 0x8B)
+    };
+
+    private readonly Dictionary<string, ThemeColorSlot> _slots = new();
+    private readonly Dictionary<string, SolidColorBrush> _boundBrushes = new();
+    private readonly LinearGradientBrush _edgeGradientBrush;
+    private readonly HashSet<ResourceDictionary> _attachedDictionaries = new();
+    private double _libBodyFontSize = 13.0;
+    private double _libTitleFontSize = 15.0;
+    private double _libMetaFontSize = 11.0;
+    private double _libControlHeight = 30.0;
+    private double _libThumbSize = 40.0;
+    private double _libAlbumCardWidth = 166.0;
+    private double _libAlbumCoverSize = 144.0;
+    private bool _appResourcesAttached;
+
+    public bool IsDarkTheme { get; private set; } = true;
+
+    public ThemeService()
+    {
+        foreach ((string key, Color color) in DarkPalette)
+        {
+            var slot = new ThemeColorSlot { Color = color };
+            var brush = new SolidColorBrush();
+            BindingOperations.SetBinding(brush, SolidColorBrush.ColorProperty, new Binding(nameof(ThemeColorSlot.Color))
+            {
+                Source = slot,
+                Mode = BindingMode.OneWay
+            });
+
+            _slots[key] = slot;
+            _boundBrushes[key] = brush;
+        }
+
+        _edgeGradientBrush = new LinearGradientBrush
+        {
+            StartPoint = new Point(0, 0),
+            EndPoint = new Point(1, 1)
+        };
+        _edgeGradientBrush.GradientStops.Add(CreateBoundStop("GlassEdgeStartBrush", 0.0));
+        _edgeGradientBrush.GradientStops.Add(CreateBoundStop("GlassBorderBrush", 0.45));
+        _edgeGradientBrush.GradientStops.Add(CreateBoundStop("GlassEdgeEndBrush", 1.0));
+    }
+
+    private GradientStop CreateBoundStop(string slotKey, double offset)
+    {
+        var stop = new GradientStop { Offset = offset };
+        BindingOperations.SetBinding(stop, GradientStop.ColorProperty, new Binding(nameof(ThemeColorSlot.Color))
+        {
+            Source = _slots[slotKey],
+            Mode = BindingMode.OneWay
+        });
+        return stop;
+    }
+
+    public void AttachToElement(FrameworkElement element)
+    {
+        ApplyToDictionary(element.Resources);
+        EnsureAppResourcesAttached();
+    }
+
+    private void EnsureAppResourcesAttached()
+    {
+        if (_appResourcesAttached || Application.Current?.Resources is not ResourceDictionary appRes)
+            return;
+
+        ApplyToDictionary(appRes);
+        _appResourcesAttached = true;
+    }
+
+    private void ApplyToDictionary(ResourceDictionary resources)
+    {
+        _attachedDictionaries.Add(resources);
+        foreach ((string key, SolidColorBrush brush) in _boundBrushes)
+        {
+            resources[key] = brush;
+        }
+        resources["GlassEdgeGradientBrush"] = _edgeGradientBrush;
+        resources["LibBodyFontSize"] = _libBodyFontSize;
+        resources["LibTitleFontSize"] = _libTitleFontSize;
+        resources["LibMetaFontSize"] = _libMetaFontSize;
+        resources["LibControlHeight"] = _libControlHeight;
+        resources["LibThumbSize"] = _libThumbSize;
+        resources["LibAlbumCardWidth"] = _libAlbumCardWidth;
+        resources["LibAlbumCoverSize"] = _libAlbumCoverSize;
+    }
+
+    public void ApplyLibraryTypographyAndScale(double bodyFontSize, double windowScale)
+    {
+        double scale = Math.Clamp(windowScale, 0.88, 1.75);
+        // Round natively to 0.5 DIP steps so Display-formatted text always snaps crisply to screen pixels.
+        double nextBody = Math.Round(Math.Clamp(bodyFontSize * scale, 11.0, 28.0) * 2.0) / 2.0;
+        double nextTitle = Math.Round((nextBody + 2.0 * scale) * 2.0) / 2.0;
+        double nextMeta = Math.Round(Math.Max(10.0, nextBody - 2.0 * scale) * 2.0) / 2.0;
+        double nextControl = Math.Round(Math.Clamp(30.0 * scale, 26.0, 50.0));
+        double nextThumb = Math.Round(Math.Clamp(40.0 * scale, 34.0, 70.0));
+        double nextCard = Math.Round(Math.Clamp(166.0 * scale, 148.0, 270.0));
+        double nextCover = Math.Round(nextCard - 22.0);
+
+        // Skip touching ResourceDictionaries if none of the computed token values actually changed
+        if (Math.Abs(nextBody - _libBodyFontSize) < 0.01 &&
+            Math.Abs(nextTitle - _libTitleFontSize) < 0.01 &&
+            Math.Abs(nextMeta - _libMetaFontSize) < 0.01 &&
+            Math.Abs(nextControl - _libControlHeight) < 0.01 &&
+            Math.Abs(nextThumb - _libThumbSize) < 0.01 &&
+            Math.Abs(nextCard - _libAlbumCardWidth) < 0.01 &&
+            Math.Abs(nextCover - _libAlbumCoverSize) < 0.01)
+        {
+            return;
+        }
+
+        _libBodyFontSize = nextBody;
+        _libTitleFontSize = nextTitle;
+        _libMetaFontSize = nextMeta;
+        _libControlHeight = nextControl;
+        _libThumbSize = nextThumb;
+        _libAlbumCardWidth = nextCard;
+        _libAlbumCoverSize = nextCover;
+
+        EnsureAppResourcesAttached();
+        foreach (ResourceDictionary dict in _attachedDictionaries)
+        {
+            UpdateResourceIfChanged(dict, "LibBodyFontSize", _libBodyFontSize);
+            UpdateResourceIfChanged(dict, "LibTitleFontSize", _libTitleFontSize);
+            UpdateResourceIfChanged(dict, "LibMetaFontSize", _libMetaFontSize);
+            UpdateResourceIfChanged(dict, "LibControlHeight", _libControlHeight);
+            UpdateResourceIfChanged(dict, "LibThumbSize", _libThumbSize);
+            UpdateResourceIfChanged(dict, "LibAlbumCardWidth", _libAlbumCardWidth);
+            UpdateResourceIfChanged(dict, "LibAlbumCoverSize", _libAlbumCoverSize);
+        }
+    }
+
+    private static void UpdateResourceIfChanged(ResourceDictionary dict, string key, double value)
+    {
+        if (dict[key] is not double current || Math.Abs(current - value) >= 0.01)
+        {
+            dict[key] = value;
+        }
+    }
+
+    public void ApplyTheme(bool isDark, bool animate = true)
+    {
+        IsDarkTheme = isDark;
+        EnsureAppResourcesAttached();
+
+        Dictionary<string, Color> target = isDark ? DarkPalette : LightPalette;
+        var easing = new CubicEase { EasingMode = EasingMode.EaseInOut };
+
+        foreach ((string key, Color targetColor) in target)
+        {
+            if (!_slots.TryGetValue(key, out ThemeColorSlot? slot))
+                continue;
+
+            if (animate)
+            {
+                var anim = new ColorAnimation(targetColor, TransitionDuration)
+                {
+                    EasingFunction = easing
+                };
+                slot.BeginAnimation(ThemeColorSlot.ColorProperty, anim);
+            }
+            else
+            {
+                slot.BeginAnimation(ThemeColorSlot.ColorProperty, null);
+                slot.Color = targetColor;
+            }
+        }
+    }
+}
