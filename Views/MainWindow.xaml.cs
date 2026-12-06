@@ -599,17 +599,7 @@ public partial class MainWindow : Window
 
     private void SafeDragMove()
     {
-        if (WindowState == WindowState.Maximized)
-            return;
-
-        try
-        {
-            DragMove();
-        }
-        catch
-        {
-            // Ignore if mouse button was released before DragMove started.
-        }
+        WindowDragHelper.SafeDragMove(this);
     }
 
     private void OnPlayerAreaMouseEnter(object sender, System.Windows.Input.MouseEventArgs e)

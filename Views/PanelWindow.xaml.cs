@@ -299,34 +299,15 @@ public partial class PanelWindow : Window
         HideWithFade();
     }
 
-    private void OnHeaderMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    private void OnSurfaceMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
         if (e.ChangedButton != MouseButton.Left)
             return;
 
-        if (e.OriginalSource is DependencyObject source && IsInsideInteractiveButton(source))
+        if (!WindowDragHelper.CanDragFromSource(e.OriginalSource))
             return;
 
-        try
-        {
-            DragMove();
-        }
-        catch
-        {
-            // Ignore if mouse was released before DragMove started.
-        }
-    }
-
-    private static bool IsInsideInteractiveButton(DependencyObject element)
-    {
-        DependencyObject? current = element;
-        while (current != null)
-        {
-            if (current is System.Windows.Controls.Primitives.ButtonBase)
-                return true;
-            current = VisualTreeHelper.GetParent(current);
-        }
-        return false;
+        WindowDragHelper.SafeDragMove(this);
     }
 
     private void OnCloseClick(object sender, RoutedEventArgs e)

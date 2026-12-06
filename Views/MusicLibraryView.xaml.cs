@@ -5,6 +5,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 using WatchiM.Models;
+using WatchiM.Services;
 using WatchiM.ViewModels;
 using KeyEventArgs = System.Windows.Input.KeyEventArgs;
 using UserControl = System.Windows.Controls.UserControl;
@@ -455,10 +456,9 @@ public partial class MusicLibraryView : UserControl
             HandoffBehavior.SnapshotAndReplace);
     }
 
-    private void OnTopBarMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    private void OnSurfaceMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
-        if (e.ChangedButton == MouseButton.Left && e.OriginalSource is FrameworkElement fe &&
-            fe is not System.Windows.Controls.Button && fe is not System.Windows.Controls.TextBox)
+        if (e.ChangedButton == MouseButton.Left && WindowDragHelper.CanDragFromSource(e.OriginalSource))
         {
             DragWindowRequested?.Invoke(this, EventArgs.Empty);
         }
