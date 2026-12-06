@@ -11,9 +11,10 @@ namespace WatchiM.Audio;
 /// </summary>
 public sealed class AudioEngine : IDisposable
 {
-    private sealed class SeekableDecoderProvider : ISampleProvider
+    private sealed class SeekableDecoderProvider : ISampleProvider, IDisposable
     {
-        private readonly DecodedAudioStream _decoded;
+        private DecodedAudioStream _decoded;
+        private DecodedAudioStream? _pendingSwapStream;
         private long _pendingSeekTicks = -1;
         private long _lastTimeTicks;
 
@@ -23,9 +24,12 @@ public sealed class AudioEngine : IDisposable
             _lastTimeTicks = Math.Max(0, initialPosition.Ticks);
         }
 
-        public WaveFormat WaveFormat => _decoded.SampleProvider.WaveFormat;
+        public DecodedAudioStream CurrentStream => Volatile.Read(ref _decoded);
 
-        public bool HasPendingSeek => Interlocked.Read(ref _pendingSeekTicks) >= 0;
+        public WaveFormat WaveFormat => Volatile.Read(ref _decoded).SampleProvider.WaveFormat;
+
+        public bool HasPendingSeek =>
+            Interlocked.Read(ref _pendingSeekTicks) >= 0 || Volatile.Read(ref _pendingSwapStream) != null;
 
         public TimeSpan LastKnownTime => TimeSpan.FromTicks(Interlocked.Read(ref _lastTimeTicks));
 
@@ -36,14 +40,38 @@ public sealed class AudioEngine : IDisposable
             Interlocked.Exchange(ref _lastTimeTicks, ticks);
         }
 
+        public void QueueStreamSwap(DecodedAudioStream freshStream, TimeSpan target)
+        {
+            long ticks = Math.Max(0, target.Ticks);
+            Interlocked.Exchange(ref _pendingSeekTicks, -1);
+            Interlocked.Exchange(ref _lastTimeTicks, ticks);
+
+            DecodedAudioStream? unconsumed = Interlocked.Exchange(ref _pendingSwapStream, freshStream);
+            if (unconsumed != null && !ReferenceEquals(unconsumed, freshStream))
+            {
+                DisposeInBackground(unconsumed);
+            }
+        }
+
         public int Read(float[] buffer, int offset, int count)
         {
+            DecodedAudioStream? swapped = Interlocked.Exchange(ref _pendingSwapStream, null);
+            if (swapped != null)
+            {
+                DecodedAudioStream previous = Interlocked.Exchange(ref _decoded, swapped);
+                if (!ReferenceEquals(previous, swapped))
+                {
+                    DisposeInBackground(previous);
+                }
+            }
+
+            DecodedAudioStream active = Volatile.Read(ref _decoded);
             long seekTicks = Interlocked.Exchange(ref _pendingSeekTicks, -1);
             if (seekTicks >= 0)
             {
                 try
                 {
-                    _decoded.Reader.CurrentTime = TimeSpan.FromTicks(seekTicks);
+                    active.Reader.CurrentTime = TimeSpan.FromTicks(seekTicks);
                 }
                 catch
                 {
@@ -51,12 +79,17 @@ public sealed class AudioEngine : IDisposable
                 }
             }
 
-            int read = _decoded.SampleProvider.Read(buffer, offset, count);
-            if (Interlocked.Read(ref _pendingSeekTicks) < 0)
+            int read = active.SampleProvider.Read(buffer, offset, count);
+            if (read == 0 && (seekTicks >= 0 || swapped != null))
+            {
+                // Retry once if decoder needs an extra pull right after reposition.
+                read = active.SampleProvider.Read(buffer, offset, count);
+            }
+            if (Interlocked.Read(ref _pendingSeekTicks) < 0 && Volatile.Read(ref _pendingSwapStream) == null)
             {
                 try
                 {
-                    Interlocked.Exchange(ref _lastTimeTicks, Math.Max(0, _decoded.Reader.CurrentTime.Ticks));
+                    Interlocked.Exchange(ref _lastTimeTicks, Math.Max(0, active.Reader.CurrentTime.Ticks));
                 }
                 catch
                 {
@@ -66,18 +99,46 @@ public sealed class AudioEngine : IDisposable
 
             return read;
         }
+
+        public void Dispose()
+        {
+            DecodedAudioStream? pending = Interlocked.Exchange(ref _pendingSwapStream, null);
+            if (pending != null)
+            {
+                try { pending.Dispose(); } catch { }
+            }
+
+            DecodedAudioStream current = Volatile.Read(ref _decoded);
+            if (!ReferenceEquals(current, pending))
+            {
+                try { current.Dispose(); } catch { }
+            }
+        }
+
+        private static void DisposeInBackground(DecodedAudioStream stream)
+        {
+            ThreadPool.QueueUserWorkItem(static state =>
+            {
+                if (state is DecodedAudioStream s)
+                {
+                    try { s.Dispose(); } catch { }
+                }
+            }, stream);
+        }
     }
 
     private readonly object _syncLock = new();
+    private readonly object _seekQueueLock = new();
     private readonly double[] _eqGains = new double[10];
 
     private SeekableDecoderProvider? _decoderProvider;
-    private DecodedAudioStream? _decodedStream;
     private EqualizerSampleProvider? _equalizer;
     private SoftLimiterSampleProvider? _softLimiter;
     private VolumeSampleProvider? _volumeProvider;
     private WasapiOut? _wasapiOut;
     private TimeSpan _cachedTotalTime;
+    private int _cachedSourceSampleRate;
+    private int _cachedSourceBitsPerSample;
 
     private string? _currentFilePath;
     private string? _selectedDeviceId;
@@ -93,6 +154,9 @@ public sealed class AudioEngine : IDisposable
     private long _clockAnchorMediaTicks;
     private long _clockAnchorHwSecBits;
     private long _hwAvgBytesPerSec;
+    private long _lastReportedTimeTicks;
+    private long _latestQueuedSeekTicks = -1;
+    private Task? _activeSeekTask;
     private volatile bool _hwClockBroken;
 
     public event EventHandler? TrackEnded;
@@ -108,50 +172,72 @@ public sealed class AudioEngine : IDisposable
     {
         get
         {
-            SeekableDecoderProvider? decoder = _decoderProvider;
-            WasapiOut? output = _wasapiOut;
-            if (decoder == null)
-                return TimeSpan.Zero;
-
-            TimeSpan decoderTime = decoder.LastKnownTime;
-            long avgBytes = Interlocked.Read(ref _hwAvgBytesPerSec);
-            if (output == null || avgBytes <= 0 || _hwClockBroken)
-                return decoderTime;
-
-            long anchorTicks = Interlocked.Read(ref _clockAnchorMediaTicks);
-            TimeSpan anchorTime = TimeSpan.FromTicks(anchorTicks);
-            if (decoder.HasPendingSeek)
-                return anchorTime;
+            // Non-blocking lock: never contend with Seek/LoadAndPlay/Dispose on UI timer ticks,
+            // and never call WasapiOut.GetPosition() concurrently with Dispose().
+            if (Interlocked.Read(ref _latestQueuedSeekTicks) >= 0 || !Monitor.TryEnter(_syncLock))
+                return TimeSpan.FromTicks(Math.Max(0, Interlocked.Read(ref _lastReportedTimeTicks)));
 
             try
             {
-                long hwBytes = output.GetPosition();
-                if (hwBytes <= 0)
+                SeekableDecoderProvider? decoder = _decoderProvider;
+                WasapiOut? output = _wasapiOut;
+                if (decoder == null)
+                    return TimeSpan.Zero;
+
+                TimeSpan decoderTime = decoder.LastKnownTime;
+                long avgBytes = Interlocked.Read(ref _hwAvgBytesPerSec);
+                if (output == null || avgBytes <= 0 || _hwClockBroken)
                 {
-                    // If driver clock stays at 0 even after >500ms decoded ahead while playing, fall back to decoder clock.
-                    if (_isPlayingCached && (decoderTime - anchorTime) > TimeSpan.FromMilliseconds(500))
-                    {
-                        _hwClockBroken = true;
-                        return decoderTime;
-                    }
+                    Interlocked.Exchange(ref _lastReportedTimeTicks, decoderTime.Ticks);
+                    return decoderTime;
+                }
+
+                long anchorTicks = Interlocked.Read(ref _clockAnchorMediaTicks);
+                TimeSpan anchorTime = TimeSpan.FromTicks(anchorTicks);
+                if (decoder.HasPendingSeek)
+                {
+                    Interlocked.Exchange(ref _lastReportedTimeTicks, anchorTime.Ticks);
                     return anchorTime;
                 }
 
-                double hwSec = (double)hwBytes / avgBytes;
-                double anchorHwSec = BitConverter.Int64BitsToDouble(Interlocked.Read(ref _clockAnchorHwSecBits));
-                double elapsedSinceAnchor = Math.Max(0.0, hwSec - anchorHwSec);
-                TimeSpan hwSynced = anchorTime + TimeSpan.FromSeconds(elapsedSinceAnchor);
-                TimeSpan total = _cachedTotalTime;
-                if (total > TimeSpan.Zero && hwSynced > total)
+                try
                 {
-                    hwSynced = total;
+                    long hwBytes = output.GetPosition();
+                    if (hwBytes <= 0)
+                    {
+                        // If driver clock stays at 0 even after >500ms decoded ahead while playing, fall back to decoder clock.
+                        if (_isPlayingCached && (decoderTime - anchorTime) > TimeSpan.FromMilliseconds(500))
+                        {
+                            _hwClockBroken = true;
+                            Interlocked.Exchange(ref _lastReportedTimeTicks, decoderTime.Ticks);
+                            return decoderTime;
+                        }
+                        Interlocked.Exchange(ref _lastReportedTimeTicks, anchorTime.Ticks);
+                        return anchorTime;
+                    }
+
+                    double hwSec = (double)hwBytes / avgBytes;
+                    double anchorHwSec = BitConverter.Int64BitsToDouble(Interlocked.Read(ref _clockAnchorHwSecBits));
+                    double elapsedSinceAnchor = Math.Max(0.0, hwSec - anchorHwSec);
+                    TimeSpan hwSynced = anchorTime + TimeSpan.FromSeconds(elapsedSinceAnchor);
+                    TimeSpan total = _cachedTotalTime;
+                    if (total > TimeSpan.Zero && hwSynced > total)
+                    {
+                        hwSynced = total;
+                    }
+                    Interlocked.Exchange(ref _lastReportedTimeTicks, hwSynced.Ticks);
+                    return hwSynced;
                 }
-                return hwSynced;
+                catch
+                {
+                    _hwClockBroken = true;
+                    Interlocked.Exchange(ref _lastReportedTimeTicks, decoderTime.Ticks);
+                    return decoderTime;
+                }
             }
-            catch
+            finally
             {
-                _hwClockBroken = true;
-                return decoderTime;
+                Monitor.Exit(_syncLock);
             }
         }
     }
@@ -256,6 +342,8 @@ public sealed class AudioEngine : IDisposable
             {
                 ReleaseOutputAndStreamLocked();
                 _currentFilePath = filePath;
+                _cachedSourceSampleRate = knownSampleRate;
+                _cachedSourceBitsPerSample = knownBitsPerSample;
                 InitializePipelineLocked(filePath, TimeSpan.Zero, autoPlay, knownSampleRate, knownBitsPerSample);
             }
         });
@@ -272,7 +360,7 @@ public sealed class AudioEngine : IDisposable
                 _selectedDeviceId = deviceId;
                 _useExclusiveMode = useExclusiveMode;
 
-                if (_decodedStream == null || string.IsNullOrWhiteSpace(_currentFilePath))
+                if (_decoderProvider == null || string.IsNullOrWhiteSpace(_currentFilePath))
                 {
                     _isExclusiveActuallyActive = false;
                     PublishStatusLocked(null, null);
@@ -283,8 +371,10 @@ public sealed class AudioEngine : IDisposable
                 TimeSpan position = CurrentTime;
 
                 string path = _currentFilePath;
+                int rate = _cachedSourceSampleRate;
+                int bits = _cachedSourceBitsPerSample;
                 ReleaseOutputAndStreamLocked();
-                InitializePipelineLocked(path, position, wasPlaying);
+                InitializePipelineLocked(path, position, wasPlaying, rate, bits);
             }
         });
     }
@@ -348,52 +438,143 @@ public sealed class AudioEngine : IDisposable
 
     public void Seek(TimeSpan position)
     {
-        RunOnMta(() =>
+        RunOnMta(() => SeekCore(position));
+    }
+
+    public Task SeekAsync(TimeSpan position)
+    {
+        if (_disposed)
+            return Task.CompletedTask;
+
+        TimeSpan total = _cachedTotalTime;
+        TimeSpan maxSeek = total > TimeSpan.FromMilliseconds(250)
+            ? total - TimeSpan.FromMilliseconds(250)
+            : TimeSpan.Zero;
+        TimeSpan clamped = position < TimeSpan.Zero
+            ? TimeSpan.Zero
+            : (total > TimeSpan.Zero && position > maxSeek ? maxSeek : position);
+
+        Interlocked.Exchange(ref _lastReportedTimeTicks, clamped.Ticks);
+        Interlocked.Exchange(ref _latestQueuedSeekTicks, clamped.Ticks);
+
+        // Coalesce rapid scrub/seek requests so only the latest position opens/seeks the decoder.
+        lock (_seekQueueLock)
         {
-            lock (_syncLock)
+            if (_activeSeekTask == null || _activeSeekTask.IsCompleted)
             {
-                if (_decodedStream == null || _decoderProvider == null)
-                    return;
-
-                TimeSpan total = _cachedTotalTime;
-                TimeSpan maxSeek = total > TimeSpan.FromMilliseconds(250)
-                    ? total - TimeSpan.FromMilliseconds(250)
-                    : TimeSpan.Zero;
-                TimeSpan target = position < TimeSpan.Zero
-                    ? TimeSpan.Zero
-                    : (total > TimeSpan.Zero && position > maxSeek ? maxSeek : position);
-
-                if ((_wasapiOut?.PlaybackState == PlaybackState.Stopped || _wasapiOut?.PlaybackState == PlaybackState.Paused)
-                    && !string.IsNullOrWhiteSpace(_currentFilePath))
-                {
-                    string path = _currentFilePath;
-                    ReleaseOutputAndStreamLocked();
-                    InitializePipelineLocked(path, target, autoPlay: false);
-                    return;
-                }
-
-                // Execute decoder reposition exclusively on the audio render thread to prevent COM apartment deadlocks,
-                // and re-anchor hardware clock accounting for remaining queued buffer frames (~25-30ms).
-                double hwSecNow = 0.0;
-                long avgBytes = Interlocked.Read(ref _hwAvgBytesPerSec);
-                if (_wasapiOut != null && avgBytes > 0 && !_hwClockBroken)
-                {
-                    try
-                    {
-                        hwSecNow = (double)_wasapiOut.GetPosition() / avgBytes;
-                    }
-                    catch
-                    {
-                        _hwClockBroken = true;
-                    }
-                }
-                double bufferTailSec = _isExclusiveActuallyActive ? 0.025 : 0.030;
-                Interlocked.Exchange(ref _clockAnchorMediaTicks, target.Ticks);
-                Interlocked.Exchange(ref _clockAnchorHwSecBits, BitConverter.DoubleToInt64Bits(hwSecNow + bufferTailSec));
-
-                _decoderProvider.RequestSeek(target);
+                _activeSeekTask = Task.Run(DrainSeekQueue);
             }
-        });
+            return _activeSeekTask;
+        }
+    }
+
+    private void DrainSeekQueue()
+    {
+        while (!_disposed)
+        {
+            long nextTicks = Interlocked.Exchange(ref _latestQueuedSeekTicks, -1);
+            if (nextTicks < 0)
+                break;
+
+            SeekCore(TimeSpan.FromTicks(nextTicks));
+        }
+    }
+
+    private void SeekCore(TimeSpan position)
+    {
+        if (_disposed)
+            return;
+
+        lock (_syncLock)
+        {
+            SeekableDecoderProvider? provider = _decoderProvider;
+            if (_disposed || provider == null)
+                return;
+
+            TimeSpan total = _cachedTotalTime;
+            TimeSpan maxSeek = total > TimeSpan.FromMilliseconds(250)
+                ? total - TimeSpan.FromMilliseconds(250)
+                : TimeSpan.Zero;
+            TimeSpan target = position < TimeSpan.Zero
+                ? TimeSpan.Zero
+                : (total > TimeSpan.Zero && position > maxSeek ? maxSeek : position);
+
+            if ((_wasapiOut?.PlaybackState == PlaybackState.Stopped || _wasapiOut?.PlaybackState == PlaybackState.Paused)
+                && !string.IsNullOrWhiteSpace(_currentFilePath))
+            {
+                string path = _currentFilePath;
+                int rate = _cachedSourceSampleRate;
+                int bits = _cachedSourceBitsPerSample;
+                ReleaseOutputAndStreamLocked();
+                InitializePipelineLocked(path, target, autoPlay: false, rate, bits);
+                Interlocked.Exchange(ref _lastReportedTimeTicks, target.Ticks);
+                return;
+            }
+
+            // Re-anchor hardware clock accounting for remaining queued buffer frames (~25-30ms).
+            double hwSecNow = 0.0;
+            long avgBytes = Interlocked.Read(ref _hwAvgBytesPerSec);
+            if (_wasapiOut != null && avgBytes > 0 && !_hwClockBroken)
+            {
+                try
+                {
+                    hwSecNow = (double)_wasapiOut.GetPosition() / avgBytes;
+                }
+                catch
+                {
+                    _hwClockBroken = true;
+                }
+            }
+            double bufferTailSec = _isExclusiveActuallyActive ? 0.025 : 0.030;
+            Interlocked.Exchange(ref _clockAnchorMediaTicks, target.Ticks);
+            Interlocked.Exchange(ref _clockAnchorHwSecBits, BitConverter.DoubleToInt64Bits(hwSecNow + bufferTailSec));
+            Interlocked.Exchange(ref _lastReportedTimeTicks, target.Ticks);
+
+            // Windows MediaFoundationReader (FLAC/M4A/AAC/WMA) can deadlock inside IMFSourceReader::ReadSample
+            // if repositioned repeatedly on the same instance; open a clean fresh instance on seek instead.
+            DecodedAudioStream current = provider.CurrentStream;
+            if (current.Reader is MediaFoundationReader && !string.IsNullOrWhiteSpace(_currentFilePath))
+            {
+                try
+                {
+                    DecodedAudioStream fresh = AudioDecoderFactory.Open(
+                        _currentFilePath,
+                        _cachedSourceSampleRate,
+                        _cachedSourceBitsPerSample);
+
+                    if (fresh.SampleProvider.WaveFormat.SampleRate == current.SampleProvider.WaveFormat.SampleRate &&
+                        fresh.SampleProvider.WaveFormat.Channels == current.SampleProvider.WaveFormat.Channels)
+                    {
+                        TimeSpan aligned = PrimeAndPositionStream(fresh, target);
+                        Interlocked.Exchange(ref _clockAnchorMediaTicks, aligned.Ticks);
+                        Interlocked.Exchange(ref _lastReportedTimeTicks, aligned.Ticks);
+                        provider.QueueStreamSwap(fresh, aligned);
+                        return;
+                    }
+
+                    fresh.Dispose();
+                }
+                catch
+                {
+                    // Fall back to full pipeline rebuild if clean stream open fails.
+                }
+
+                string path = _currentFilePath;
+                int rate = _cachedSourceSampleRate;
+                int bits = _cachedSourceBitsPerSample;
+                ReleaseOutputAndStreamLocked();
+                InitializePipelineLocked(path, target, autoPlay: true, rate, bits);
+                return;
+            }
+
+            provider.RequestSeek(target);
+        }
+    }
+
+    public Task StopAndUnloadAsync()
+    {
+        Interlocked.Exchange(ref _latestQueuedSeekTicks, -1);
+        return Task.Run(StopAndUnload);
     }
 
     public void StopAndUnload()
@@ -424,6 +605,36 @@ public sealed class AudioEngine : IDisposable
         Task.Run(action).GetAwaiter().GetResult();
     }
 
+    private static TimeSpan PrimeAndPositionStream(DecodedAudioStream stream, TimeSpan target)
+    {
+        if (target <= TimeSpan.Zero)
+            return TimeSpan.Zero;
+
+        try
+        {
+            if (stream.Reader is MediaFoundationReader)
+            {
+                // MediaFoundationReader (FLAC/M4A/AAC) ignores SetCurrentPosition if no sample
+                // has been pulled yet. Pull a tiny prime slice, seek, then flush the initial packet.
+                int ch = Math.Max(1, stream.SampleProvider.WaveFormat.Channels);
+                float[] prime = new float[ch * 64];
+                _ = stream.SampleProvider.Read(prime, 0, prime.Length);
+                stream.Reader.CurrentTime = target;
+                float[] flush = new float[ch * 4608];
+                _ = stream.SampleProvider.Read(flush, 0, flush.Length);
+                TimeSpan actual = stream.Reader.CurrentTime;
+                return actual >= TimeSpan.Zero ? actual : target;
+            }
+
+            stream.Reader.CurrentTime = target;
+            return target;
+        }
+        catch
+        {
+            return target;
+        }
+    }
+
     private void InitializePipelineLocked(string filePath, TimeSpan startPosition, bool autoPlay, int knownSampleRate = 0, int knownBitsPerSample = 0)
     {
         DecodedAudioStream decoded = AudioDecoderFactory.Open(filePath, knownSampleRate, knownBitsPerSample);
@@ -438,17 +649,24 @@ public sealed class AudioEngine : IDisposable
         }
 
         // Strict DSP chain order (audio-thread seekable decoder wrapper -> EQ -> Soft Limiter -> Volume):
-        var decoderProvider = new SeekableDecoderProvider(decoded, clampedStart);
-        if (clampedStart > TimeSpan.Zero)
+        TimeSpan effectiveStart = clampedStart;
+        if (clampedStart > TimeSpan.Zero && decoded.Reader is MediaFoundationReader)
         {
-            decoderProvider.RequestSeek(clampedStart);
+            effectiveStart = PrimeAndPositionStream(decoded, clampedStart);
+        }
+
+        var decoderProvider = new SeekableDecoderProvider(decoded, effectiveStart);
+        if (effectiveStart > TimeSpan.Zero && decoded.Reader is not MediaFoundationReader)
+        {
+            decoderProvider.RequestSeek(effectiveStart);
         }
         var eq = new EqualizerSampleProvider(decoderProvider, _eqGains, _isEqEnabled);
         var limiter = new SoftLimiterSampleProvider(eq, _isSoftLimiterEnabled);
         var volume = new VolumeSampleProvider(limiter) { Volume = _volume };
 
         _decoderProvider = decoderProvider;
-        _decodedStream = decoded;
+        _cachedSourceSampleRate = decoded.SourceSampleRate;
+        _cachedSourceBitsPerSample = decoded.SourceBitsPerSample;
         _equalizer = eq;
         _softLimiter = limiter;
         _volumeProvider = volume;
@@ -473,8 +691,9 @@ public sealed class AudioEngine : IDisposable
 
             long hwBytesPerSec = output.OutputWaveFormat?.AverageBytesPerSecond ?? 0;
             Interlocked.Exchange(ref _hwAvgBytesPerSec, hwBytesPerSec);
-            Interlocked.Exchange(ref _clockAnchorMediaTicks, clampedStart.Ticks);
+            Interlocked.Exchange(ref _clockAnchorMediaTicks, effectiveStart.Ticks);
             Interlocked.Exchange(ref _clockAnchorHwSecBits, BitConverter.DoubleToInt64Bits(0.0));
+            Interlocked.Exchange(ref _lastReportedTimeTicks, effectiveStart.Ticks);
             _hwClockBroken = hwBytesPerSec <= 0;
 
             PublishStatusLocked(decoded, device.FriendlyName, actualRate, actualBits);
@@ -625,11 +844,12 @@ public sealed class AudioEngine : IDisposable
                 if (_suppressPlaybackStopped || _disposed)
                     return;
 
-                if (_decodedStream != null)
+                DecodedAudioStream? currentStream = _decoderProvider?.CurrentStream;
+                if (currentStream != null)
                 {
                     try
                     {
-                        var reader = _decodedStream.Reader;
+                        var reader = currentStream.Reader;
                         reachedEnd = reader.Position >= reader.Length - reader.WaveFormat.AverageBytesPerSecond / 4
                                      || reader.CurrentTime >= reader.TotalTime - TimeSpan.FromMilliseconds(350);
                     }
@@ -703,13 +923,12 @@ public sealed class AudioEngine : IDisposable
                 _wasapiOut = null;
             }
 
-            if (_decodedStream != null)
+            if (_decoderProvider != null)
             {
-                try { _decodedStream.Dispose(); } catch { }
-                _decodedStream = null;
+                try { _decoderProvider.Dispose(); } catch { }
+                _decoderProvider = null;
             }
 
-            _decoderProvider = null;
             _equalizer = null;
             _softLimiter = null;
             _volumeProvider = null;
@@ -717,6 +936,8 @@ public sealed class AudioEngine : IDisposable
             Interlocked.Exchange(ref _hwAvgBytesPerSec, 0);
             Interlocked.Exchange(ref _clockAnchorMediaTicks, 0);
             Interlocked.Exchange(ref _clockAnchorHwSecBits, 0);
+            Interlocked.Exchange(ref _lastReportedTimeTicks, 0);
+            Interlocked.Exchange(ref _latestQueuedSeekTicks, -1);
             _hwClockBroken = false;
         }
         finally
@@ -731,12 +952,19 @@ public sealed class AudioEngine : IDisposable
             return;
 
         _disposed = true;
-        RunOnMta(() =>
+        Task.Run(() =>
         {
-            lock (_syncLock)
+            if (Monitor.TryEnter(_syncLock, 1200))
             {
-                ReleaseOutputAndStreamLocked();
+                try
+                {
+                    ReleaseOutputAndStreamLocked();
+                }
+                finally
+                {
+                    Monitor.Exit(_syncLock);
+                }
             }
-        });
+        }).Wait(1500);
     }
 }

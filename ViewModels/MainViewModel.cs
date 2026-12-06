@@ -766,13 +766,19 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     public void EndScrub(double seconds)
     {
+        _ = EndScrubAsync(seconds);
+    }
+
+    private async Task EndScrubAsync(double seconds)
+    {
         _isScrubbing = false;
         if (CurrentTrack == null)
             return;
 
+        TrackItem track = CurrentTrack;
         if (!_audioEngine.IsLoaded)
         {
-            _audioEngine.LoadAndPlay(CurrentTrack.FilePath, autoPlay: false);
+            await Task.Run(() => _audioEngine.LoadAndPlay(track.FilePath, autoPlay: false, track.SampleRate, track.BitsPerSample));
         }
 
         TimeSpan effectiveTotal = _audioEngine.TotalTime > TimeSpan.Zero ? _audioEngine.TotalTime : DurationTime;
@@ -786,7 +792,6 @@ public partial class MainViewModel : ObservableObject, IDisposable
             ? effectiveTotal.TotalSeconds - 0.25
             : Math.Max(0.0, effectiveTotal.TotalSeconds);
         var target = TimeSpan.FromSeconds(Math.Clamp(seconds, 0, maxSec));
-        _audioEngine.Seek(target);
 
         _isUpdatingPositionFromEngine = true;
         try
@@ -799,6 +804,8 @@ public partial class MainViewModel : ObservableObject, IDisposable
             _isUpdatingPositionFromEngine = false;
         }
         UpdateLyricsForPosition(target, forceNotify: true);
+
+        await _audioEngine.SeekAsync(target);
     }
 
     partial void OnPositionSecondsChanged(double value)
@@ -813,7 +820,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
     }
 
     [RelayCommand]
-    private void TogglePlayPause()
+    private async Task TogglePlayPauseAsync()
     {
         if (CurrentTrack == null)
         {
@@ -828,13 +835,14 @@ public partial class MainViewModel : ObservableObject, IDisposable
             return;
         }
 
+        TrackItem track = CurrentTrack;
         if (!_audioEngine.IsLoaded)
         {
-            _audioEngine.LoadAndPlay(CurrentTrack.FilePath, autoPlay: true);
+            await Task.Run(() => _audioEngine.LoadAndPlay(track.FilePath, autoPlay: true, track.SampleRate, track.BitsPerSample));
             return;
         }
 
-        _audioEngine.TogglePlayPause();
+        await Task.Run(() => _audioEngine.TogglePlayPause());
     }
 
     [RelayCommand]
@@ -956,20 +964,21 @@ public partial class MainViewModel : ObservableObject, IDisposable
     }
 
     [RelayCommand]
-    private void JumpToLyric(LyricLine? line)
+    private async Task JumpToLyricAsync(LyricLine? line)
     {
         if (line == null || CurrentTrack == null)
             return;
 
+        TrackItem track = CurrentTrack;
         if (!_audioEngine.IsLoaded)
         {
-            _audioEngine.LoadAndPlay(CurrentTrack.FilePath, autoPlay: true);
+            await Task.Run(() => _audioEngine.LoadAndPlay(track.FilePath, autoPlay: true, track.SampleRate, track.BitsPerSample));
         }
 
-        _audioEngine.Seek(line.Time);
         PositionTime = line.Time;
         PositionSeconds = line.Time.TotalSeconds;
         UpdateLyricsForPosition(line.Time, forceNotify: true);
+        await _audioEngine.SeekAsync(line.Time);
     }
 
     [RelayCommand]
@@ -988,7 +997,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
     {
         if (ReferenceEquals(CurrentTrack, removed))
         {
-            _audioEngine.StopAndUnload();
+            _ = _audioEngine.StopAndUnloadAsync();
             CurrentTrack = null;
             CurrentCover = null;
             PositionSeconds = 0;
@@ -1001,7 +1010,7 @@ public partial class MainViewModel : ObservableObject, IDisposable
 
     public void OnPlaylistCleared()
     {
-        _audioEngine.StopAndUnload();
+        _ = _audioEngine.StopAndUnloadAsync();
         CurrentTrack = null;
         CurrentCover = null;
         PositionSeconds = 0;
