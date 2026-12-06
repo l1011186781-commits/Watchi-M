@@ -18,7 +18,8 @@
         <Border Background="{DynamicResource GlassBackdropBrush}"
                 BorderBrush="{DynamicResource GlassEdgeGradientBrush}"
                 CornerRadius="20"
-                BorderThickness="1.2">
+                BorderThickness="1.2"
+                MouseLeftButtonDown="OnSurfaceMouseLeftButtonDown">
 
             <Grid>
                 <Grid Margin="16">
@@ -31,7 +32,7 @@
                     </Grid.RowDefinitions>
 
                     <!-- ROW 0: Top Header + Floating Glass Capsule Search + Theme Switch + Settings + Actions + Caption -->
-                    <Grid Grid.Row="0" Panel.ZIndex="30" MouseLeftButtonDown="OnTopBarMouseLeftButtonDown" Background="#01000000">
+                    <Grid Grid.Row="0" Panel.ZIndex="30" Background="#01000000">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="Auto" />
                             <ColumnDefinition Width="Auto" />
