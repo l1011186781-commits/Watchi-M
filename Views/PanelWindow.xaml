@@ -91,7 +91,8 @@
                 BorderBrush="{DynamicResource GlassBorderBrush}"
                 BorderThickness="1.1"
                 CornerRadius="20"
-                Padding="16">
+                Padding="16"
+                MouseLeftButtonDown="OnSurfaceMouseLeftButtonDown">
             <Grid>
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto" />
@@ -100,7 +101,7 @@
                 </Grid.RowDefinitions>
 
                 <!-- Header -->
-                <Grid Grid.Row="0" MouseLeftButtonDown="OnHeaderMouseLeftButtonDown" Background="#01000000">
+                <Grid Grid.Row="0" Background="#01000000">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="*" />
